@@ -1,30 +1,28 @@
 # Kurzanleitung für Schülerinnen und Schüler
 
 ## Erststart
-1. App öffnen.
-2. iCal-Link aus schulNetz (oder einem anderen Anbieter) einfügen.
-3. `Verbindung testen` drücken.
-4. Optional `Events zusätzlich importieren` aktivieren.
-5. `Fertig` drücken.
+**Ohne Schulkalender:** Wenn die Kalendereinrichtung erscheint, tippe auf `Später`. Öffne unten `Prüfungen` und tippe auf `Neue Prüfung`. Gib Titel, Datum und Uhrzeit ein und tippe auf `Speichern`.
+
+**Mit Schulkalender:** Füge bei Bedarf einen iCal-Link ein, zum Beispiel von schulNetz. Aktiviere optional `Events zusätzlich importieren` und tippe auf `Weiter` → `Testen` → `Weiter` → `Fertig`. Danach kannst du manuell oder automatisch synchronisieren.
 
 ## Tägliche Nutzung
-- Unten `Menü` öffnen und den gewünschten Bereich aus der Liste wählen. Die untere Leiste zeigt den aktiven Bereich.
-- Bei neuen Daten oben rechts `Aktualisieren` verwenden.
+- Wechsle direkt über die untere Leiste zwischen den Bereichen.
+- Mit verbundenem Schulkalender kannst du oben rechts über `Jetzt aktualisieren` synchronisieren.
 - `Prüfungen`: suchen, filtern und sortieren.
-- `Stundenplan`: nach Fach oder Raum suchen; zwischen Liste und Woche wechseln.
+- `Plan`: nach Fach oder Raum suchen; zwischen Liste und Woche wechseln.
 - `Agenda`: Prüfungen, Unterricht und Termine als Liste, Kalender oder Tagesansicht sehen.
 - `Filter`: weitere Auswahl öffnen. Aktive Filter bleiben sichtbar; × entfernt einen,
   `Zurücksetzen` alle. Die gewählte Ansicht bleibt erhalten.
-- `Optionen` oder Zahnrad: Einstellungen nach Kategorie öffnen oder direkt suchen.
+- `Optionen`: Einstellungen nach Kategorie öffnen oder direkt suchen.
 
 ## Benachrichtigungen
-- Unter `Optionen -> Kalender -> Erinnerungen` stille Zeiten festlegen.
-- Pro Prüfung mehrere Vorlaufzeiten setzen.
-- Optional exakte Erinnerungszeit eintragen.
+- Schalte in `Neue Prüfung` die Option `Benachrichtigung aktiv` ein und wähle eine oder mehrere Vorlaufzeiten.
+- Über `Exakte Erinnerungszeit` kannst du zusätzlich einen Zeitpunkt in der Zukunft vor Prüfungsbeginn einstellen.
+- Unter `Optionen → Kalender → Erinnerungen` kannst du stille Zeiten einstellen. Mit `Test senden` prüfst du den Empfang und kannst bei Bedarf die Android-Freigabe erteilen.
 
 ## Backup
-- `Optionen -> Daten -> Sicherung exportieren` für Sicherung.
-- `Optionen -> Daten -> Sicherung importieren` für Wiederherstellung.
+- `Optionen → Daten → Sicherung exportieren` für Sicherung.
+- `Optionen → Daten → Sicherung importieren` für Wiederherstellung.
 
 ## Bei Problemen
-Siehe `docs/troubleshooting.md`.
+Siehe [Problembehebung](troubleshooting.md).

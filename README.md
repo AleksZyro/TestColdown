@@ -1,5 +1,16 @@
-# Prüfungs-Countdown (Android)
-Android-App für Prüfungen, Stundenplan, Events, Erinnerungen, Widgets und Notenberechnung.
+# TestColdown · Prüfungs-Countdown für Android
+
+Plane Prüfungen und Erinnerungen, behalte deinen Stundenplan im Blick und berechne deine Noten. Du kannst Prüfungen von Hand erfassen oder einen Schulkalender per iCal verbinden.
+
+[Android-Beta 15 herunterladen](https://testcoldown-work-30min.andrin875272.chatgpt.site/) · [Kurzanleitung für Schülerinnen und Schüler](docs/kurzanleitung-schueler.md)
+
+## Schnellstart ohne Schulkalender
+
+1. Installiere die [Android-Testversion](#installation-auf-android). Wenn du bereits eine frühere Beta nutzt, sichere zuerst deine Daten.
+2. Wenn die Kalendereinrichtung erscheint, tippe auf `Später`. Öffne unten `Prüfungen` und tippe auf `Neue Prüfung`.
+3. Lege eine Beispielprüfung mit Titel, Datum und Uhrzeit an. Schalte bei Bedarf `Benachrichtigung aktiv` ein, wähle eine Vorlaufzeit und tippe auf `Speichern`.
+
+Auf Android 13 oder neuer kannst du unter `Optionen → Kalender → Erinnerungen → Test senden` die Benachrichtigungen bei Bedarf erlauben und den Empfang prüfen.
 
 ## Funktionen
 - `Prüfungen`: Suche, Filter, Sortierung, Countdown und Kollisionsprüfung.
@@ -37,12 +48,9 @@ Die separate Test-APK liegt unter `.build/app/outputs/apk/preview/app-preview.ap
 [Gestaltung und Menü Beta 11](docs/beta11-coherent-design.md) · [Kalenderstart und Abnahme Beta 10](docs/beta10-calendar-start.md) · [Notenrechner Beta 9](docs/beta9-calculator-feedback.md) · [Lernwelt Beta 8](docs/immersive-learning-world-beta8.md) · [Widget-Vorschauen](docs/widget-overhaul.md) · [Bedienprüfung](docs/usability-polish.md)
 
 ## Ersteinrichtung
-1. App starten.
-2. Beim Erststart iCal-Link einfügen (z. B. schulNetz).
-3. `Verbindung testen` ausführen.
-4. Optional `Events zusätzlich importieren` aktivieren.
-5. `Fertig` drücken.
-6. Danach manuell synchronisieren oder Auto-Sync nutzen.
+Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
+
+Füge bei Bedarf einen iCal-Link ein, zum Beispiel von schulNetz. Aktiviere optional `Events zusätzlich importieren` und tippe auf `Weiter` → `Testen` → `Weiter` → `Fertig`. Danach kannst du manuell oder automatisch synchronisieren.
 
 ## Erinnerungen
 - Mehrere Vorlaufzeiten pro Prüfung.
