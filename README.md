@@ -37,6 +37,8 @@ Für neue Installationen ist die [**feste Beta 15**](https://github.com/Momik-jp
 3. `ExamCountdown-test-v1.6.15-beta.15.apk` herunterladen und öffnen. Falls Android danach fragt, für den verwendeten Browser die Installation erlauben.
 4. Das Zertifikat der veröffentlichten APK in den Versionsdaten prüfen. Ein direktes Update benötigt dasselbe Zertifikat. Falls das Zertifikat verschieden ist, die alte Test-App erst nach dem Export deinstallieren. **Eine Deinstallation löscht lokale Daten.** Danach installieren und die Sicherung importieren.
 
+> **Von Beta 14 auf Beta 15:** Die Testzertifikate sind verschieden. Exportiere zuerst unter `Optionen → Daten → Sicherung exportieren` eine Sicherung und bewahre sie auf. Erst danach Beta 14 deinstallieren, Beta 15 installieren und die Sicherung importieren.
+
 Version `1.6.15-beta.15`, Code 38, Paket `com.andrin.examcountdown.preview`, Android 8+. Ein direktes Update benötigt dieselbe Paketkennung und dasselbe Zertifikat. Die Test-App ist unabhängig von der Produktions-App.
 
 Die [Versionshinweise zur Beta 15](https://github.com/Momik-jpg/TestColdown/releases/tag/test-v1.6.15-beta.15) enthalten Quellstand, Prüfsumme und Hinweise zum Wechsel von einer älteren Beta. Ältere Vorabversionen bleiben als Archiv verfügbar.
@@ -52,12 +54,11 @@ Die separate Test-APK liegt unter `.build/app/outputs/apk/preview/app-preview.ap
 ## Ersteinrichtung
 Ohne Kalender folge dem [Schnellstart](#schnellstart-ohne-schulkalender).
 
-Öffne bei Bedarf `Optionen → Kalender → Kalender verbinden` und füge einen iCal-Link ein, zum Beispiel von schulNetz. Aktiviere optional `Events zusätzlich importieren` und tippe auf `Weiter` → `Testen` → `Weiter` → `Fertig`. Danach kannst du manuell oder automatisch synchronisieren.
+Öffne unten `Optionen → Kalender → Kalender verbinden`, füge deinen Abolink bei `iCal-URL 1` ein und tippe auf `Importieren`. Im Erststartdialog kannst du stattdessen `Weiter` → `Testen` → `Weiter` → `Fertig` wählen. [Anleitung für schulNetz](docs/ical-link-anleitung-mit-bild.md).
 
 ## Erinnerungen
-- Mehrere Vorlaufzeiten pro Prüfung.
-- Optional exakter Zeitpunkt (Datum/Uhrzeit).
-- Snooze und stille Zeiten werden unterstützt.
+- Wähle bei aktivierten Benachrichtigungen mindestens eine Vorlaufzeit pro Prüfung. Ein exakter Zeitpunkt vor Prüfungsbeginn ist zusätzlich möglich.
+- Stille Zeiten und die Testnachricht findest du unter `Optionen → Kalender → Erinnerungen`.
 
 ## Sicherheit und Datenschutz
 - Vollständige Hinweise: [Datenschutz](PRIVACY.md), auch offline in der App.
