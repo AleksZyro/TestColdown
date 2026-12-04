@@ -3,7 +3,7 @@
 ## Erststart
 **Ohne Schulkalender:** Wenn die Kalendereinrichtung erscheint, tippe auf `Später`. Öffne unten `Prüfungen` und tippe auf `Neue Prüfung`. Gib Titel, Datum und Uhrzeit ein und tippe auf `Speichern`.
 
-**Mit Schulkalender:** Füge bei Bedarf einen iCal-Link ein, zum Beispiel von schulNetz. Aktiviere optional `Events zusätzlich importieren` und tippe auf `Weiter` → `Testen` → `Weiter` → `Fertig`. Danach kannst du manuell oder automatisch synchronisieren.
+**Mit Schulkalender:** Öffne unten `Optionen → Kalender → Kalender verbinden`, füge deinen Abolink bei `iCal-URL 1` ein und tippe auf `Importieren`. Im Erststartdialog kannst du stattdessen `Weiter` → `Testen` → `Weiter` → `Fertig` wählen. [Anleitung für schulNetz](ical-link-anleitung-mit-bild.md).
 
 ## Tägliche Nutzung
 - Wechsle direkt über die untere Leiste zwischen den Bereichen.

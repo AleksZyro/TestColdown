@@ -6,8 +6,9 @@
 3. Oben rechts `Exports` öffnen.
 4. `Diesen Plan im iCal-Format abonnieren` wählen.
 5. Im Dialog den Link **kopieren** (nicht öffnen).
-6. In TestColdown `Optionen → Kalender → Kalender verbinden` öffnen und den Link einfügen.
-7. `Weiter` → `Testen` → `Weiter` → `Fertig` wählen.
+6. Öffne unten `Optionen → Kalender → Kalender verbinden`, füge deinen Abolink bei `iCal-URL 1` ein und tippe auf `Importieren`.
+
+Im Erststartdialog kannst du stattdessen `Weiter` → `Testen` → `Weiter` → `Fertig` wählen.
 
 ## Beispielbild (anonymisiert)
 ![Beispiel: Dialog Kalender abonnieren](assets/ical-dialog-beispiel.svg)
