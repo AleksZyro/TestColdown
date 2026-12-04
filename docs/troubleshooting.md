@@ -18,12 +18,11 @@
 - Danach erneut synchronisieren.
 
 ## Erststart erscheint erneut
-- Prüfen, ob der iCal-Link-Test erfolgreich war.
-- Nach erfolgreichem Test immer `Fertig` drücken.
-- Bei aggressiven Akku-Einstellungen die App nicht direkt beenden.
+- Ohne Schulkalender: Wenn die Einrichtung erscheint, tippe auf `Später`. Unter `Prüfungen → Neue Prüfung` kannst du Termine manuell erfassen.
+- Mit Schulkalender: Öffne bei Bedarf `Optionen → Kalender → Kalender verbinden`. Teste den Link und schliesse die Einrichtung mit `Fertig` ab.
 
 ## Benachrichtigungen kommen nicht
-- Android-Berechtigung `Benachrichtigungen` erlauben.
-- In-App `Stille Zeiten` prüfen.
-- Erinnerungen für vergangene Termine werden nicht neu geplant.
-- Sicherstellen, dass die Prüfung eine gültige Vorlaufzeit oder exakte Zeit gesetzt hat.
+- Unter `Optionen → Kalender → Erinnerungen` auf `Test senden` tippen. Android-Benachrichtigungen erlauben, wenn die Systemabfrage erscheint.
+- Dort auch die stillen Zeiten prüfen.
+- Bei der Prüfung `Benachrichtigung aktiv` einschalten und mindestens eine Vorlaufzeit wählen. Eine exakte Erinnerungszeit ist zusätzlich möglich und muss vor der Prüfung liegen.
+- Vergangene Erinnerungszeiten werden nicht neu geplant. Android kann die Zustellung verzögern.
