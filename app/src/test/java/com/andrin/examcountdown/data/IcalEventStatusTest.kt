@@ -6,6 +6,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IcalEventStatusTest {
@@ -85,6 +86,25 @@ END:VEVENT""")
         )
 
         assertEquals(listOf("Mathematik Prüfung"), IcalImporter().importFromRaw(calendar).exams.map { it.title })
+    }
+
+    @Test fun mixedCaseCalendarEnvelopeUsesTheSameMarkerRulesAsParsing() = runBlocking {
+        val raw = calendar(event("exam-envelope", "Mathematik Prüfung", "CONFIRMED"))
+            .replace("BEGIN:VCALENDAR", "begin:vcalendar")
+            .replace("END:VCALENDAR", "End:VCalendar")
+            .replace("END:VEVENT", "end:vevent")
+
+        assertEquals(listOf("Mathematik Prüfung"), IcalImporter().importFromRaw(raw).exams.map { it.title })
+    }
+
+    @Test fun truncatedMixedCaseEventIsRejectedRatherThanTreatedAsEmpty() = runBlocking {
+        val raw = calendar(event("exam-truncated", "Mathematik Prüfung", "CONFIRMED"))
+            .replace("BEGIN:VEVENT", "begin:vevent")
+            .replace("END:VEVENT", "")
+
+        val error = runCatching { IcalImporter().importFromRaw(raw) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        assertEquals("Unvollständige iCal-Antwort", error?.message)
     }
 
     private fun calendar(vararg entries: String): String =

@@ -176,12 +176,14 @@ class IcalImporter {
             .map(String::trim)
             .filter(String::isNotEmpty)
 
-        require(lines.firstOrNull() == "BEGIN:VCALENDAR" && lines.lastOrNull() == "END:VCALENDAR") {
+        require(lines.firstOrNull().equals("BEGIN:VCALENDAR", ignoreCase = true) &&
+            lines.lastOrNull().equals("END:VCALENDAR", ignoreCase = true)) {
             "Ungültige iCal-Antwort"
         }
-        require(lines.count { it == "BEGIN:VCALENDAR" } == 1 &&
-            lines.count { it == "END:VCALENDAR" } == 1 &&
-            lines.count { it == "BEGIN:VEVENT" } == lines.count { it == "END:VEVENT" }) {
+        require(lines.count { it.equals("BEGIN:VCALENDAR", ignoreCase = true) } == 1 &&
+            lines.count { it.equals("END:VCALENDAR", ignoreCase = true) } == 1 &&
+            lines.count { it.equals("BEGIN:VEVENT", ignoreCase = true) } ==
+            lines.count { it.equals("END:VEVENT", ignoreCase = true) }) {
             "Unvollständige iCal-Antwort"
         }
         return lines
