@@ -229,8 +229,43 @@ class SyncPipelineIntegrationTest {
         assertTrue(!diagnostics.lastErrorReason.isNullOrBlank())
     }
 
+    @Test
+    fun malformedCalendarDoesNotReplaceTheValidatorsForTheLastGoodSnapshot() = runBlocking {
+        val original = buildIcsPayload("before-bad-payload")
+        val corrected = buildIcsPayload("after-bad-payload")
+        val originalDate = "Thu, 01 Jan 2026 10:00:00 GMT"
+        val correctedDate = "Fri, 02 Jan 2026 10:00:00 GMT"
+        val connections = mutableListOf<HttpURLConnection>()
+        IcalHttpClient.connectionFactory = queueConnectionFactory(
+            mutableListOf(
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, original.ics, "\"v1\"", originalDate),
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, "BEGIN:VCALENDAR\nBEGIN:VEVENT", "\"v2\"", correctedDate),
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, corrected.ics, "\"v2\"", correctedDate)
+            ),
+            recordConnection = { connections += it }
+        )
+
+        suspend fun sync() = SyncCoordinator.syncExplicit(
+            context = context, urls = listOf(TEST_URL), includeEvents = true, emitChangeNotification = false
+        )
+
+        assertTrue(sync() is SyncExecutionResult.Success)
+        assertTrue(sync() is SyncExecutionResult.Failed)
+        assertEquals(listOf(original.expectedExamId), repository.readSnapshot().map { it.id })
+        assertEquals("\"v1\"", repository.readIcalSyncCacheHeaders().etag)
+        assertEquals(originalDate, repository.readIcalSyncCacheHeaders().lastModified)
+
+        assertTrue(sync() is SyncExecutionResult.Success)
+        assertEquals("\"v1\"", connections.last().getRequestProperty("If-None-Match"))
+        assertEquals(originalDate, connections.last().getRequestProperty("If-Modified-Since"))
+        assertEquals(listOf(corrected.expectedExamId), repository.readSnapshot().map { it.id })
+        assertEquals("\"v2\"", repository.readIcalSyncCacheHeaders().etag)
+        assertEquals(correctedDate, repository.readIcalSyncCacheHeaders().lastModified)
+    }
+
     private fun queueConnectionFactory(
-        responses: MutableList<FakeHttpResponse>
+        responses: MutableList<FakeHttpResponse>,
+        recordConnection: (HttpURLConnection) -> Unit = {}
     ): (String) -> HttpURLConnection {
         val index = AtomicInteger(0)
         return { url ->
@@ -239,7 +274,7 @@ class SyncPipelineIntegrationTest {
                 responses.lastOrNull()
                     ?: FakeHttpResponse(statusCode = HttpURLConnection.HTTP_INTERNAL_ERROR)
             }
-            FakeHttpConnection(URL(url), response)
+            FakeHttpConnection(URL(url), response).also(recordConnection)
         }
     }
 

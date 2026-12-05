@@ -69,14 +69,13 @@ class IcalSyncEngine(
                 cacheHeaders = cacheHeaders
             )
             httpStatusCode = response.httpStatusCode
-            repository.saveIcalSyncCacheHeaders(
-                IcalSyncCacheHeaders(
-                    etag = response.etag,
-                    lastModified = response.lastModified
-                )
+            val receivedHeaders = IcalSyncCacheHeaders(
+                etag = response.etag,
+                lastModified = response.lastModified
             )
 
             if (response.notModified) {
+                repository.saveIcalSyncCacheHeaders(receivedHeaders)
                 val duration = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
                 val result = IcalSyncResult(
                     examsImported = 0,
@@ -119,6 +118,8 @@ class IcalSyncEngine(
                 importedLessons = timetableResult.lessons,
                 importedEvents = eventsResult.events
             )
+            // A 304 can only reuse a response whose data was stored successfully.
+            repository.saveIcalSyncCacheHeaders(receivedHeaders)
             widgetUpdateHook(appContext)
 
             val changes = computeTimetableChanges(previousLessons, timetableResult.lessons)
