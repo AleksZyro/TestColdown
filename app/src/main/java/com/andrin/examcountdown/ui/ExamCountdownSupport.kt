@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.TimetableLesson
-import com.andrin.examcountdown.util.formatCountdown
 import com.andrin.examcountdown.util.formatExamDate
 import com.andrin.examcountdown.util.formatExamDateShort
 import com.andrin.examcountdown.util.formatReminderLeadTime
@@ -232,46 +231,6 @@ internal fun changelogTimeline(): List<ChangelogVersion> {
     )
 }
 
-internal fun buildExamsCsv(exams: List<Exam>): String {
-    val header = "Fach,Titel,Datum,Ort,Countdown"
-    val rows = exams
-        .sortedBy { it.startsAtEpochMillis }
-        .map { exam ->
-            listOf(
-                exam.subject.orEmpty(),
-                exam.title,
-                formatExamDate(exam.startsAtEpochMillis),
-                exam.location.orEmpty(),
-                formatCountdown(exam.startsAtEpochMillis)
-            ).joinToString(",") { csvEscape(it) }
-        }
-    return buildString {
-        appendLine(header)
-        rows.forEach { appendLine(it) }
-    }
-}
-
-internal fun buildTimetableCsv(lessons: List<TimetableLesson>): String {
-    val header = "Titel,Start,Ende,Uhrzeit,Ort,Verschoben,Raum geändert"
-    val rows = lessons
-        .sortedBy { it.startsAtEpochMillis }
-        .map { lesson ->
-            listOf(
-                lesson.title,
-                formatExamDateShort(lesson.startsAtEpochMillis),
-                formatExamDateShort(lesson.endsAtEpochMillis),
-                formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis),
-                lesson.location.orEmpty(),
-                if (lesson.isMoved) "Ja" else "Nein",
-                if (lesson.isLocationChanged) "Ja" else "Nein"
-            ).joinToString(",") { csvEscape(it) }
-        }
-    return buildString {
-        appendLine(header)
-        rows.forEach { appendLine(it) }
-    }
-}
-
 internal fun buildExamPdfLines(exams: List<Exam>): List<String> {
     if (exams.isEmpty()) return listOf("Keine Prüfungen vorhanden.")
     return exams.sortedBy { it.startsAtEpochMillis }.map { exam ->
@@ -289,11 +248,6 @@ internal fun buildTimetablePdfLines(lessons: List<TimetableLesson>): List<String
         }.joinToString(", ")
         "${lesson.title} | ${formatExamDateShort(lesson.startsAtEpochMillis)} ${formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis)}${lesson.location?.let { " | $it" }.orEmpty()}${if (flags.isNotBlank()) " | $flags" else ""}"
     }
-}
-
-private fun csvEscape(raw: String): String {
-    val normalized = raw.replace("\r", " ").replace("\n", " ")
-    return "\"${normalized.replace("\"", "\"\"")}\""
 }
 
 internal fun writeSimplePdf(
