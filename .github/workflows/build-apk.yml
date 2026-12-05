@@ -119,7 +119,13 @@ jobs:
           set -euo pipefail
           test -c /dev/kvm
           sudo chown "$(id -u)" /dev/kvm
-          sdkmanager --install 'emulator' 'system-images;android-34;google_apis;x86_64'
-          printf 'no\n' | avdmanager create avd --force --name testcoldown-ci --package 'system-images;android-34;google_apis;x86_64'
+          sdkmanager="$(find "${ANDROID_HOME:?Missing Android SDK}/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo "Android SDK command-line tools were not found." >&2
+            exit 1
+          fi
+          avdmanager="$(dirname "$sdkmanager")/avdmanager"
+          "$sdkmanager" --install 'emulator' 'system-images;android-34;google_apis;x86_64'
+          printf 'no\n' | "$avdmanager" create avd --force --name testcoldown-ci --package 'system-images;android-34;google_apis;x86_64'
       - name: Install and start the verified APK
         run: bash scripts/verify-debug-apk-emulator.sh debug-package
