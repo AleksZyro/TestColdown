@@ -5,7 +5,36 @@ und hellen neutralen Flächen. Der Dunkelmodus verwendet dunkle, klar getrennte 
 Material-Komponenten behalten ihre Bedienung und Kontrastfarben; die vorhandenen
 barrierearmen Farbpaletten bleiben erhalten.
 
+## Prüfungsübersicht: nächste Prüfung zuerst
+
+[PR #64](https://github.com/Momik-jpg/TestColdown/pull/64) ist ein fokussierter
+Schritt aus [Designaufgabe #40](https://github.com/Momik-jpg/TestColdown/issues/40).
+Die nächste passende Prüfung und «Lernen planen» stehen vor der Suche. Ein aktiver
+Filter bleibt sichtbar und lässt sich einzeln entfernen. Bei schmalen Ansichten
+und grosser Schrift brechen aktive Filter in mehrere Zeilen um. Suche und
+Ergebniszahl betreffen die gefilterte Liste. Die Gesamtplanung für 7 und 30 Tage
+zählt den ganzen Kalender, mit denselben Zürcher Zeitgrenzen wie die Zeitfilter.
+
+Für den Prüfungsfokus und die Fachmarkierung werden die vorhandenen blauen
+Material-Rollen verwendet; es gibt keinen neuen dekorativen Farbton. Hell,
+Dunkel und erhöhter Kontrast behalten die bestehenden Theme-Rollen.
+Die Planung funktioniert mit den vorhandenen Aktionen für Lernzeit und Löschen,
+nicht mit Platzhalter-Buttons.
+
+![Prüfungsfokus und weitere Termine in der dunklen Android-Testansicht](screenshots/exams-overview-next-first.png)
+
+Die Aufnahme stammt unverändert aus dem [Android-QA-Lauf](https://github.com/Momik-jpg/TestColdown/actions/runs/47538672100)
+für den Quellstand `60e7ed790fce08c7528578b1e68355112c55126d` und zeigt
+Compose bei 411 dp mit fiktiven Prüfungen. **Das ist kein Mockup und kein Handytest.**
+Die Tests prüfen auch den Filterzustand bei 260 dp und 160 Prozent Schriftgrösse.
+TalkBack, Tastaturbetrieb auf einem Gerät und die komplette Detailansicht aus #40
+bleiben separate Abnahmepunkte. Die ältere Bildserie weiter unten bleibt als
+historischer Vergleich erhalten.
+
 ## Bedienung
+
+Die folgenden Abschnitte halten den bisherigen Lernwelt-Stand als Vergleich fest.
+Für die Reihenfolge in der Prüfungsansicht gilt der aktuelle Abschnitt oben.
 
 - Material-Navigation am unteren Rand mit ausgewähltem Tab und beschrifteten Zielen.
 - Der Header benennt den aktuellen Bereich. Einstellungen sind über das Zahnrad
