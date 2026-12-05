@@ -673,6 +673,19 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveStudySessions(events: List<SchoolEvent>, onSaved: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            try {
+                repository.addCustomEvents(events)
+            } catch (_: java.io.IOException) {
+                onSaved(false)
+                return@launch
+            }
+            onSaved(true)
+            WidgetUpdater.updateAll(getApplication())
+        }
+    }
+
     fun addCustomEvents(events: List<SchoolEvent>) {
         if (events.isEmpty()) return
         viewModelScope.launch {

@@ -576,15 +576,17 @@ fun ExamCountdownScreen(
                 studyPlanExam = null
                 studyPlanExamPresentation = null
             },
-            onSaveSessions = { sessions ->
-                viewModel.addCustomEvents(sessions)
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (sessions.size == 1) "1 Lern-Session erstellt." else "${sessions.size} Lern-Sessions erstellt."
-                    )
+            onSaveSessions = { sessions, onSaved ->
+                viewModel.saveStudySessions(sessions) { saved ->
+                    onSaved(saved)
+                    if (saved) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (sessions.size == 1) "1 Lern-Session erstellt." else "${sessions.size} Lern-Sessions erstellt."
+                            )
+                        }
+                    }
                 }
-                studyPlanExam = null
-                studyPlanExamPresentation = null
             }
         )
     }
@@ -1522,11 +1524,11 @@ private fun AppUnlockDialog(
 }
 
 @Composable
-private fun PlanExamStudySessionsDialog(
+internal fun PlanExamStudySessionsDialog(
     exam: Exam,
     presentation: ExamPresentation,
     onDismiss: () -> Unit,
-    onSaveSessions: (List<SchoolEvent>) -> Unit
+    onSaveSessions: (List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
@@ -1538,6 +1540,8 @@ private fun PlanExamStudySessionsDialog(
     var studyWeekdayValuesRaw by rememberSaveable(storageKey) { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable(storageKey) { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable(storageKey) { mutableStateOf<String?>(null) }
+    var saving by remember(storageKey) { mutableStateOf(false) }
+    var studySaveFailed by rememberSaveable(storageKey) { mutableStateOf(false) }
 
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -1587,7 +1591,8 @@ private fun PlanExamStudySessionsDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         title = { Text("Lern-Sessions planen") },
         text = {
             Column(
@@ -1596,6 +1601,13 @@ private fun PlanExamStudySessionsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (studySaveFailed) {
+                    Text(
+                        text = "Lern-Sessions nicht gespeichert. Versuche es erneut.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 Text(
                     text = presentation.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1608,6 +1620,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyStartWeeksBeforeRaw,
                     onValueChange = {
                         studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -1619,6 +1632,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyDurationMinutesRaw,
                     onValueChange = {
                         studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -1630,6 +1644,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studySessionCountRaw,
                     onValueChange = {
                         studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -1654,6 +1669,7 @@ private fun PlanExamStudySessionsDialog(
                     studyWeekdayOptions().forEach { option ->
                         val isSelected = option.dayOfWeek in selectedStudyWeekdays
                         FilterChip(
+                            enabled = !saving,
                             selected = isSelected,
                             onClick = {
                                 val nextValues = selectedStudyWeekdays
@@ -1675,6 +1691,7 @@ private fun PlanExamStudySessionsDialog(
                 }
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openTimePicker(
                             context = context,
@@ -1714,7 +1731,9 @@ private fun PlanExamStudySessionsDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !saving,
                 onClick = {
+                    if (saving) return@TextButton
                     val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                     val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
                     val targetSessions = studySessionCountRaw.toIntOrNull()
@@ -1766,17 +1785,21 @@ private fun PlanExamStudySessionsDialog(
                                 return@TextButton
                             }
                             studyValidationError = null
-                            onSaveSessions(sessions)
-                            onDismiss()
+                            studySaveFailed = false
+                            saving = true
+                            onSaveSessions(sessions) { saved ->
+                                saving = false
+                                if (saved) onDismiss() else studySaveFailed = true
+                            }
                         }
                     }
                 }
             ) {
-                Text("Erstellen")
+                Text(if (saving) "Wird gespeichert …" else "Erstellen")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }
