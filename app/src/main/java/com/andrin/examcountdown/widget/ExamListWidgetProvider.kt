@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import com.andrin.examcountdown.util.SchoolTime
 import com.andrin.examcountdown.worker.IcalSyncScheduler
 
 class ExamListWidgetProvider : AppWidgetProvider() {
@@ -31,12 +32,15 @@ class ExamListWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+            val now = SchoolTime.nowMillis()
             appWidgetIds.forEach { id ->
                 val config = WidgetPreferences.readConfig(context, id)
                 val options = appWidgetManager.getAppWidgetOptions(id)
-                val items = WidgetContentLoader.loadUpcomingItems(context, id,
-                    widgetRowLimit(widgetHeight(options, 320), config.compact, context.resources.configuration.fontScale))
-                val views = WidgetPresentation.list(context, id, config, items, options, System.currentTimeMillis())
+                val items = WidgetContentLoader.loadUpcomingItems(
+                    context, id, widgetRowLimit(widgetHeight(options, 320), config.compact, context.resources.configuration.fontScale),
+                    now = now
+                )
+                val views = WidgetPresentation.list(context, id, config, items, options, now)
                 appWidgetManager.updateAppWidget(id, views)
             }
         }
