@@ -4,24 +4,30 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
@@ -35,6 +41,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableLesson
+import com.andrin.examcountdown.ui.tabs.ExamSearchAndFilterCard
+import com.andrin.examcountdown.ui.tabs.ExamSortMode
+import com.andrin.examcountdown.ui.tabs.ExamWindowFilter
 import com.andrin.examcountdown.ui.tabs.ExamsTabContent
 import com.andrin.examcountdown.ui.tabs.TimetableTabContent
 import com.andrin.examcountdown.ui.tabs.events.ExamsTabEvent
@@ -109,6 +118,35 @@ class StudyWorldUiTest {
         compose.onNodeWithText("Lernen planen").assertIsDisplayed().performClick()
         assertTrue(planned)
         screenshot("exams-light")
+    }
+
+    @Test fun theUpcomingExamIsPlacedAboveSearchOnTheRealScreen() {
+        show(dark = false)
+        val examTop = compose.onNodeWithText("Nächste Prüfung").fetchSemanticsNode().boundsInRoot.top
+        val searchTop = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Next exam must be above the search controls", examTop < searchTop)
+    }
+
+    @Test fun activeSubjectAndTimeWindowRemainVisibleWithNarrowLargeText() {
+        val active = "Mathematik"
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.6f)) {
+                ExamCountdownTheme {
+                    Box(Modifier.width(260.dp)) {
+                        ExamSearchAndFilterCard(
+                            resultCount = 1, query = "Algebra, Gleichungen und lange Prüfungsbeschreibung",
+                            onQueryChange = {}, selectedSubject = active, subjects = listOf("Alle Fächer", active),
+                            onSubjectSelected = {}, selectedWindow = ExamWindowFilter.NEXT_7,
+                            onWindowSelected = {}, simpleModeEnabled = false, showSortOptions = true,
+                            selectedSortMode = ExamSortMode.NEXT_FIRST, onSortModeSelected = {}, onReset = {}
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Filter Mathematik entfernen").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Filter 7 Tage entfernen").assertIsDisplayed()
     }
 
     @Test fun darkThemeKeepsTheStudyActionReadable() {

@@ -24,6 +24,20 @@ internal data class ExamFilters(
     val sort: ExamSortMode = ExamSortMode.NEXT_FIRST
 )
 
+internal data class ExamWorkload(val next7: Int, val next30: Int)
+
+private fun schoolWindowEnd(now: Long, days: Int, zone: ZoneId): Long =
+    Instant.ofEpochMilli(now).atZone(zone).plusDays(days.toLong()).toInstant().toEpochMilli()
+
+internal fun examWorkload(exams: List<Exam>, now: Long): ExamWorkload {
+    val in7Days = schoolWindowEnd(now, 7, SchoolTime.schoolZone)
+    val in30Days = schoolWindowEnd(now, 30, SchoolTime.schoolZone)
+    return ExamWorkload(
+        exams.count { it.startsAtEpochMillis in now..in7Days },
+        exams.count { it.startsAtEpochMillis in now..in30Days }
+    )
+}
+
 internal data class ExamSearchDetails(val title: String, val subject: String?)
 
 private val searchWordSeparator = Regex("[\\s\\p{Z}]+")
@@ -42,9 +56,7 @@ internal fun filterExams(
     zone: ZoneId = SchoolTime.schoolZone
 ): List<Exam> {
     val searchTerms = normalizeSearch(filters.query).split(searchWordSeparator).filter { it.isNotEmpty() }
-    val end = filters.window.maxDaysAhead?.let {
-        Instant.ofEpochMilli(now).atZone(zone).plusDays(it.toLong()).toInstant().toEpochMilli()
-    }
+    val end = filters.window.maxDaysAhead?.let { schoolWindowEnd(now, it, zone) }
     fun title(exam: Exam) = (details[exam.id]?.title ?: exam.title).lowercase(Locale.ROOT)
     fun subject(exam: Exam) = (details[exam.id]?.subject ?: exam.subject).orEmpty()
     val result = exams.filter { exam ->

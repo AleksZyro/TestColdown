@@ -3,7 +3,6 @@ package com.andrin.examcountdown.ui.tabs
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -218,8 +217,21 @@ fun ExamsTabContent(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item("study-world") {
-            Column {
             StudyWorldHeader("Deine Prüfungen", "Termine finden und Lernen planen", illustrated = false)
+        }
+        nextExam?.let { exam ->
+            item("next-exam-${exam.id}") {
+                NextExamHero(
+                    sectionTitle = examSpotlightHeading(exam, nextOverall),
+                    exam = exam,
+                    presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
+                    now = now,
+                    onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
+                    onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
+                )
+            }
+        }
+        item("exam-filters") {
             ExamSearchAndFilterCard(
                 resultCount = filteredExams.size,
                 query = filters.query,
@@ -235,19 +247,6 @@ fun ExamsTabContent(
                 onSortModeSelected = { filters = filters.copy(sort = it) },
                 onReset = { filters = ExamFilters() }
             )
-            }
-        }
-        nextExam?.let { exam ->
-            item("next-exam-${exam.id}") {
-                NextExamHero(
-                    sectionTitle = examSpotlightHeading(exam, nextOverall),
-                    exam = exam,
-                    presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
-                    now = now,
-                    onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
-                    onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
-                )
-            }
         }
         if (showSetupGuide) {
             item("setup-guide") {

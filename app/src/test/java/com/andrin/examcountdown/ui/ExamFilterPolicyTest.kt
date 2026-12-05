@@ -58,6 +58,24 @@ class ExamFilterPolicyTest {
         }
     }
 
+    @Test fun workloadAgreesWithSevenAndThirtyDayFiltersAcrossBothClockChanges() {
+        for (start in listOf("2026-03-24T12:00:00+01:00[Europe/Zurich]", "2026-10-20T12:00:00+02:00[Europe/Zurich]")) {
+            val local = ZonedDateTime.parse(start)
+            val now = local.toInstant().toEpochMilli()
+            val seven = local.plusDays(7).toInstant().toEpochMilli()
+            val thirty = local.plusDays(30).toInstant().toEpochMilli()
+            val starts = listOf(now - 1, seven, seven + 30 * 60_000L, thirty, thirty + 30 * 60_000L)
+            val exams = starts.mapIndexed { idx, time -> near.copy(id = "fixture-$idx", startsAtEpochMillis = time) }
+
+            val workload = examWorkload(exams, now)
+            assertEquals(start, ExamWorkload(next7 = 1, next30 = 3), workload)
+            assertEquals(workload.next7,
+                filterExams(exams, emptyMap(), ExamFilters(window = ExamWindowFilter.NEXT_7), now).size)
+            assertEquals(workload.next30,
+                filterExams(exams, emptyMap(), ExamFilters(window = ExamWindowFilter.NEXT_30), now).size)
+        }
+    }
+
     @Test fun pastExamsAreNeverLabelledAsNext() {
         assertNull(nextUpcomingExam(listOf(past), now))
         assertEquals(near, nextUpcomingExam(listOf(near), near.startsAtEpochMillis))
