@@ -58,10 +58,29 @@ jobs:
             exit 1
           fi
 
+          aapt2="$(dirname "$signer")/aapt2"
+          if [ ! -x "$aapt2" ]; then
+            echo "aapt2 was not found beside apksigner in the Android build tools." >&2
+            exit 1
+          fi
+
           mkdir -p debug-package
           cp -- "$APK_PATH" debug-package/app-debug.apk
           cp -- docs/debug-apk-verification.md debug-package/README.md
           "$signer" verify --verbose --print-certs debug-package/app-debug.apk > debug-package/SIGNATURE.txt
+          apk_package_line="$("$aapt2" dump badging debug-package/app-debug.apk | sed -n '/^package: /p')"
+          apk_package_pattern="^package: name='([A-Za-z0-9_.]+)' versionCode='([0-9]+)' versionName='([^']+)'( |$)"
+          if [[ ! "$apk_package_line" =~ $apk_package_pattern ]]; then
+            echo "Could not read the debug APK application ID and version." >&2
+            exit 1
+          fi
+          application_id="${BASH_REMATCH[1]}"
+          version_code="${BASH_REMATCH[2]}"
+          version_name="${BASH_REMATCH[3]}"
+          if [ "$application_id" != "com.andrin.examcountdown" ]; then
+            echo "Unexpected application ID in the ordinary debug APK." >&2
+            exit 1
+          fi
           (
             cd debug-package
             sha256sum app-debug.apk > SHA256SUMS.txt
@@ -69,6 +88,7 @@ jobs:
           )
           {
             printf 'variant=debug\ncheckout_commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'application_id=%s\nversion_code=%s\nversion_name=%s\n' "$application_id" "$version_code" "$version_name"
             printf 'pull_request_head=%s\nworkflow_run_id=%s\n' "$PR_HEAD_SHA" "$GITHUB_RUN_ID"
           } > debug-package/BUILD-INFO.txt
 
