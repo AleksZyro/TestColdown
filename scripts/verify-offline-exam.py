@@ -1,0 +1,105 @@
+"""Smoke-test one fictional exam on the workflow's disposable Android emulator."""
+
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PKG = "com.andrin.examcountdown"
+TITLE = "CIProbeMathe"
+DUMP = "/sdcard/testcoldown-ci-window.xml"
+
+
+def adb(*args, timeout=25):
+    return subprocess.check_output(["adb", *args], text=True, timeout=timeout)
+
+
+def tree():
+    adb("shell", "uiautomator", "dump", "--compressed", DUMP)
+    return ET.fromstring(adb("shell", "cat", DUMP))
+
+
+def text_node(root, text):
+    for node in root.iter("node"):
+        if node.get("enabled", "true") != "true":
+            continue
+        if text in (node.get("text"), node.get("content-desc")):
+            return node
+    return None
+
+
+def wait_for(get, description, seconds=35):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            result = get(tree())
+            if result is not None:
+                return result
+        except (subprocess.SubprocessError, ET.ParseError):
+            # Android may be changing windows or starting the accessibility tree.
+            pass
+        time.sleep(0.5)
+    raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def tap(node):
+    points = re.findall(r"\d+", node.get("bounds", ""))
+    if len(points) != 4:
+        raise RuntimeError("The Android control has no visible bounds")
+    x0, y0, x1, y1 = map(int, points)
+    if x1 <= x0 or y1 <= y0:
+        raise RuntimeError("The Android control has empty bounds")
+    adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
+
+
+def reach_exam_tab():
+    # First app launch can show the onboarding and release notes dialogs.
+    def next_step(root):
+        for label in ("Verstanden", "Später", "Neue Prüfung"):
+            node = text_node(root, label)
+            if node is not None:
+                return label, node
+        return None
+
+    for _ in range(5):
+        label, node = wait_for(next_step, "onboarding dismissal or the exam tab")
+        if label == "Neue Prüfung":
+            return node
+        tap(node)
+    raise RuntimeError("Could not reach the exam tab after dismissing first-run dialogs")
+
+
+def visible_exam_input(root):
+    fields = [n for n in root.iter("node") if n.get("class") == "android.widget.EditText"]
+    # The add dialog shows subject, title and room, in that order.
+    if len(fields) != 3 or not any(n.get("text") == "Speichern" for n in root.iter("node")):
+        return None
+    return fields[1]
+
+
+def main():
+    output = Path(sys.argv[1])
+    output.mkdir(parents=True, exist_ok=True)
+    tap(reach_exam_tab())
+    tap(wait_for(visible_exam_input, "the three add-exam fields"))
+    adb("shell", "input", "text", TITLE)
+    tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action"))
+    wait_for(lambda x: text_node(x, TITLE), "the fictional exam after saving")
+    time.sleep(1)
+
+    adb("shell", "am", "force-stop", PKG)
+    launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=45)
+    if "Status: ok" not in launch.splitlines():
+        raise RuntimeError("Android did not restart the app")
+    reach_exam_tab()
+    wait_for(lambda x: text_node(x, TITLE), "the saved exam after restarting the app")
+
+    with (output / "testcoldown-offline-exam.png").open("wb") as png:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
+    print("Created a fictional exam offline and found it after a full app restart.")
+
+
+if __name__ == "__main__":
+    main()

@@ -57,3 +57,5 @@ test "$(adb shell pidof "$app_id" | tr -d '\r')" = "$pid"
 top="$(adb shell dumpsys activity activities | tr -d '\r')"
 grep -E '(topResumedActivity|mResumedActivity).*com\.andrin\.examcountdown/\.MainActivity' <<< "$top"
 echo "The exact debug artifact installed and stayed in the foreground on Android API $api."
+
+python3 scripts/verify-offline-exam.py "${ANDROID_SMOKE_OUTPUT:-android-smoke-evidence}"

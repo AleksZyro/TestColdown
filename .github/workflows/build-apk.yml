@@ -134,3 +134,10 @@ jobs:
           grep -Fx testcoldown-ci <<< "$available"
       - name: Install and start the verified APK
         run: bash scripts/verify-debug-apk-emulator.sh debug-package
+      - name: Upload proof with fictional exam only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ExamCountdown-android-smoke
+          path: android-smoke-evidence/testcoldown-offline-exam.png
+          if-no-files-found: error
+          retention-days: 14
