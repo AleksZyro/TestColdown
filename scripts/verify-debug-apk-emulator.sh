@@ -21,12 +21,22 @@ cleanup() {
 }
 trap cleanup EXIT
 
-timeout 300 bash -c '
-  adb wait-for-device
-  until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do
-    sleep 2
-  done
-'
+deadline=$((SECONDS + 280))
+while :; do
+  if ! kill -0 "$emulator_pid" 2>/dev/null; then
+    echo "The emulator stopped before boot completed." >&2
+    exit 1
+  fi
+  if [[ "$(timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+    break
+  fi
+  if (( SECONDS >= deadline )); then
+    echo "Timed out before Android completed boot." >&2
+    exit 1
+  fi
+  sleep 2
+done
+echo "Android boot completed."
 api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
 test "$api" = 34
 adb shell input keyevent KEYCODE_WAKEUP

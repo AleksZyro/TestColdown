@@ -125,7 +125,12 @@ jobs:
             exit 1
           fi
           avdmanager="$(dirname "$sdkmanager")/avdmanager"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/testcoldown-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           "$sdkmanager" --install 'emulator' 'system-images;android-34;google_apis;x86_64'
-          printf 'no\n' | "$avdmanager" create avd --force --name testcoldown-ci --package 'system-images;android-34;google_apis;x86_64'
+          printf 'no\n' | "$avdmanager" create avd --force --name testcoldown-ci --path "$ANDROID_AVD_HOME/testcoldown-ci.avd" --package 'system-images;android-34;google_apis;x86_64'
+          available="$("$ANDROID_HOME/emulator/emulator" -list-avds)"
+          grep -Fx testcoldown-ci <<< "$available"
       - name: Install and start the verified APK
         run: bash scripts/verify-debug-apk-emulator.sh debug-package
