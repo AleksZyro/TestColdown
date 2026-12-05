@@ -13,9 +13,14 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.andrin.examcountdown.MainActivity
 import com.andrin.examcountdown.R
+import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderActionReceiver
+import com.andrin.examcountdown.reminder.selectReminderExam
 import com.andrin.examcountdown.util.formatExamDate
+import java.io.IOException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class ExamReminderWorker(
     appContext: Context,
@@ -24,19 +29,24 @@ class ExamReminderWorker(
 
     override suspend fun doWork(): Result {
         val examId = inputData.getString(KEY_EXAM_ID) ?: return Result.failure()
-        val title = inputData.getString(KEY_TITLE) ?: return Result.failure()
-        val reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
         val startsAt = inputData.getLong(KEY_STARTS_AT, -1L)
         if (startsAt <= 0L) return Result.failure()
-
-        val location = inputData.getString(KEY_LOCATION)
+        if (startsAt <= System.currentTimeMillis()) return Result.success()
+        val exams = try {
+            ExamRepository(applicationContext).readSnapshotForReminder()
+        } catch (_: IOException) {
+            return Result.retry()
+        }
+        val exam = selectReminderExam(exams, examId, startsAt, System.currentTimeMillis())
+            ?: return Result.success()
+        currentCoroutineContext().ensureActive()
         showImmediateNotification(
             context = applicationContext,
-            examId = examId,
-            title = title,
-            location = location,
-            startsAtMillis = startsAt,
-            reminderLabel = reminderLabel
+            examId = exam.id,
+            title = exam.title,
+            location = exam.location,
+            startsAtMillis = exam.startsAtEpochMillis,
+            reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
         )
         return Result.success()
     }
@@ -54,7 +64,8 @@ class ExamReminderWorker(
             title: String,
             location: String?,
             startsAtMillis: Long,
-            reminderLabel: String?
+            reminderLabel: String?,
+            allowSnooze: Boolean = true
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionGranted = ContextCompat.checkSelfPermission(
@@ -105,7 +116,7 @@ class ExamReminderWorker(
                 .setAutoCancel(true)
                 .setContentIntent(openAppPendingIntent)
 
-            if (remainingMillis > 10L * 60L * 1000L) {
+            if (allowSnooze && remainingMillis > 10L * 60L * 1000L) {
                 notification.addAction(
                     R.drawable.ic_notification_exam,
                     "10 Min später",
@@ -120,7 +131,7 @@ class ExamReminderWorker(
                     )
                 )
             }
-            if (remainingMillis > 30L * 60L * 1000L) {
+            if (allowSnooze && remainingMillis > 30L * 60L * 1000L) {
                 notification.addAction(
                     R.drawable.ic_notification_exam,
                     "30 Min später",

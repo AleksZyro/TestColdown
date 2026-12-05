@@ -290,7 +290,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteExam(examId: String) {
         viewModelScope.launch {
             repository.deleteExam(examId)
-            ExamReminderScheduler.cancelExamReminder(getApplication(), examId)
+            ExamReminderScheduler.cancelDeletedExamReminders(getApplication(), examId)
             WidgetUpdater.updateAll(getApplication())
         }
     }
@@ -499,7 +499,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 title = "Test-Erinnerung",
                 location = "App-Test",
                 startsAtMillis = System.currentTimeMillis() + 60L * 60L * 1000L,
-                reminderLabel = "Manueller Test"
+                reminderLabel = "Manueller Test",
+                allowSnooze = false
             )
             onDone("Test-Benachrichtigung gesendet.")
         }

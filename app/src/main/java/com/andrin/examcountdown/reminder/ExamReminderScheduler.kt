@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.reminder
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -20,7 +21,6 @@ import kotlinx.coroutines.launch
 
 object ExamReminderScheduler {
     private const val WORK_PREFIX = "exam-reminder-"
-    private const val SNOOZE_WORK_PREFIX = "exam-reminder-snooze-"
 
     suspend fun scheduleExamReminder(
         context: Context,
@@ -67,6 +67,14 @@ object ExamReminderScheduler {
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag(examId))
     }
 
+    fun cancelDeletedExamReminders(context: Context, examId: String) {
+        cancelExamReminder(context, examId)
+        // Keep deliberate snoozes through ordinary rescheduling, but cancel even
+        // legacy untagged snoozes when their exam is removed.
+        WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
+        context.getSystemService(NotificationManager::class.java)?.cancel(examId.hashCode())
+    }
+
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             val repository = ExamRepository(context.applicationContext)
@@ -108,7 +116,7 @@ object ExamReminderScheduler {
             .build()
 
         WorkManager.getInstance(context).enqueueUniqueWork(
-            "$SNOOZE_WORK_PREFIX$examId",
+            snoozeWorkName(examId),
             ExistingWorkPolicy.REPLACE,
             request
         )

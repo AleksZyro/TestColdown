@@ -595,6 +595,11 @@ class ExamRepository(
         syncMetadataStore.readIcalSyncCacheHeaders(preferencesFlow)
 
     suspend fun readSnapshot(): List<Exam> = snapshotStore.readSnapshot(preferencesFlow)
+
+    // Workers must distinguish a transient read error from a deleted exam.
+    internal suspend fun readSnapshotForReminder(): List<Exam> =
+        snapshotStore.readSnapshot(preferencesDataStore.data)
+
     suspend fun readLessonsSnapshot(): List<TimetableLesson> = snapshotStore.readLessonsSnapshot(preferencesFlow)
     suspend fun readEventsSnapshot(): List<SchoolEvent> = snapshotStore.readEventsSnapshot(preferencesFlow)
     suspend fun readTimetableChangesSnapshot(): List<TimetableChangeEntry> =
