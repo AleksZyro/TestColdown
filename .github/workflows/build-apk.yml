@@ -60,6 +60,7 @@ jobs:
 
           mkdir -p debug-package
           cp -- "$APK_PATH" debug-package/app-debug.apk
+          cp -- docs/debug-apk-verification.md debug-package/README.md
           "$signer" verify --verbose --print-certs debug-package/app-debug.apk > debug-package/SIGNATURE.txt
           (
             cd debug-package

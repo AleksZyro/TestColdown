@@ -36,19 +36,6 @@ Die separate Test-APK liegt unter `.build/app/outputs/apk/preview/app-preview.ap
 
 [Gestaltung und Menü Beta 11](docs/beta11-coherent-design.md) · [Kalenderstart und Abnahme Beta 10](docs/beta10-calendar-start.md) · [Notenrechner Beta 9](docs/beta9-calculator-feedback.md) · [Lernwelt Beta 8](docs/immersive-learning-world-beta8.md) · [Widget-Vorschauen](docs/widget-overhaul.md) · [Bedienprüfung](docs/usability-polish.md)
 
-## Debug-APK aus GitHub prüfen
-
-Das Artefakt `ExamCountdown-debug-apk` aus «Build Android APK» enthält
-`app-debug.apk`, `BUILD-INFO.txt`, `SIGNATURE.txt` und `SHA256SUMS.txt`.
-`BUILD-INFO.txt` nennt den tatsächlich gebauten Commit und bei Pull Requests
-zusätzlich deren Head. `SIGNATURE.txt` ist die Ausgabe der APK-Signaturprüfung.
-
-Nach dem Entpacken kannst du `sha256sum --check SHA256SUMS.txt` ausführen
-oder unter Windows `Get-FileHash -Algorithm SHA256 .\app-debug.apk` mit der
-Prüfsumme vergleichen. Das CI-Artefakt ist ein Debug-Build, keine veröffentlichte
-Beta und kein geprüfter Updatepfad. Installiere es nicht über eine App mit
-anderem Signaturschlüssel; sichere vorhandene Daten vor einem Wechsel.
-
 ## Ersteinrichtung
 1. App starten.
 2. Beim Erststart iCal-Link einfügen (z. B. schulNetz).
