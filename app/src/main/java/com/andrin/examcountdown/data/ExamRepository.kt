@@ -636,8 +636,8 @@ class ExamRepository(
     suspend fun importBackupJson(raw: String): AppBackup {
         val normalizedRaw = raw.trim()
         require(normalizedRaw.isNotBlank()) { "Backup ist leer." }
-        require(normalizedRaw.length <= MAX_BACKUP_CHARS) {
-            "Backup ist zu groß (max. ${MAX_BACKUP_CHARS / 1_000} KB)."
+        require(normalizedRaw.length <= MAX_DECODED_BACKUP_CHARS) {
+            "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
         }
 
         val backup = decodeBackupDocument(json, normalizedRaw)
@@ -818,7 +818,6 @@ class ExamRepository(
         private const val PIN_HASH_ALGORITHM: String = "PBKDF2WithHmacSHA256"
         private const val PIN_HASH_ITERATIONS: Int = 120_000
         private const val PIN_HASH_KEY_LENGTH_BITS: Int = 256
-        private const val MAX_BACKUP_CHARS: Int = 1_000_000
         private const val MAX_BACKUP_EXAMS: Int = 5_000
         private const val MAX_BACKUP_LESSONS: Int = 15_000
         private const val MAX_BACKUP_EVENTS: Int = 8_000
