@@ -158,6 +158,7 @@ class CalendarStartUiTest {
         }
         show { ExamInsightsCard(exams, 125, now) }
         listOf("Sichtbar", "7 Tage", "30 Tage", "125", "7", "30").forEach { assertCompleteText(it) }
+        assertCompleteText("7 und 30 Tage: gesamter Kalender · 1 Fach")
         val labels = listOf("Sichtbar", "7 Tage", "30 Tage").map {
             compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         }

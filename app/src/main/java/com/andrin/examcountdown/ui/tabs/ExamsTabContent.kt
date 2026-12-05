@@ -216,9 +216,6 @@ fun ExamsTabContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item("study-world") {
-            StudyWorldHeader("Deine Prüfungen", "Termine finden und Lernen planen", illustrated = false)
-        }
         nextExam?.let { exam ->
             item("next-exam-${exam.id}") {
                 NextExamHero(

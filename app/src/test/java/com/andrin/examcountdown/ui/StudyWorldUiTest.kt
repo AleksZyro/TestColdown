@@ -127,6 +127,7 @@ class StudyWorldUiTest {
 
     @Test fun theUpcomingExamIsPlacedAboveSearchOnTheRealScreen() {
         show(dark = false)
+        compose.onNodeWithText("Deine Prüfungen").assertDoesNotExist()
         val examTop = compose.onNodeWithText("Nächste Prüfung").fetchSemanticsNode().boundsInRoot.top
         val searchTop = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top
         assertTrue("Next exam must be above the search controls", examTop < searchTop)

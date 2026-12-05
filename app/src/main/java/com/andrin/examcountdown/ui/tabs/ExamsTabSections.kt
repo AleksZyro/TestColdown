@@ -82,6 +82,7 @@ internal fun ExamInsightsCard(
 ) {
     val workload = remember(exams, now) { examWorkload(exams, now) }
     val subjectCount = exams.mapNotNull { it.subject?.trim()?.takeIf(String::isNotBlank) }.distinct().size
+    val subjectCountLabel = if (subjectCount == 1) "1 Fach" else "$subjectCount Fächer"
 
     Card(
         shape = MaterialTheme.shapes.large,
@@ -121,7 +122,7 @@ internal fun ExamInsightsCard(
                 }
             }
             Text(
-                text = "7 und 30 Tage: gesamter Kalender · $subjectCount Fächer",
+                text = "7 und 30 Tage: gesamter Kalender · $subjectCountLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
