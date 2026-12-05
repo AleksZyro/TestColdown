@@ -45,4 +45,21 @@ class ExamFilterPolicyTest {
             ExamFilters(query = "  ZELLTEILUNG ", subject = "Naturkunde"), now))
         assertEquals(listOf(far), filterExams(listOf(near, far), details, ExamFilters(query = "raum 42"), now))
     }
+
+    @Test fun searchFindsAllTermsAcrossFieldsRegardlessOfOrderOrWhitespace() {
+        val details = mapOf(far.id to ExamSearchDetails("Lineare Algebra", "Mathematik"))
+        val exams = listOf(near, far)
+        for (query in listOf("42    MATHE  linear", "linear Mathe\u00a042", "Mathe 42 linear")) {
+            assertEquals(listOf(far), filterExams(exams, details, ExamFilters(query = query), now))
+        }
+        assertTrue(filterExams(exams, details, ExamFilters(query = "Mathe 42 Zoologie"), now).isEmpty())
+    }
+
+    @Test fun searchIgnoresAccentsWithoutChangingTheSelectedSubject() {
+        val french = near.copy(title = "Les réseaux sociaux", subject = "Französisch", location = "Bâtiment A")
+        val filters = ExamFilters(query = "reseaux batiment", subject = "Französisch")
+        assertEquals(listOf(french), filterExams(listOf(french, far), emptyMap(), filters, now))
+        val otherSubject = filters.copy(subject = "Mathematik")
+        assertTrue(filterExams(listOf(french, far), emptyMap(), otherSubject, now).isEmpty())
+    }
 }
