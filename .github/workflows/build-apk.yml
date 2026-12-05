@@ -47,9 +47,33 @@ jobs:
             exit 1
           fi
 
+      - name: Verify and package the debug APK
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:?Missing Android SDK}/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          if [ ! -x "$signer" ]; then
+            echo "apksigner was not found in the Android build tools." >&2
+            exit 1
+          fi
+
+          mkdir -p debug-package
+          cp -- "$APK_PATH" debug-package/app-debug.apk
+          "$signer" verify --verbose --print-certs debug-package/app-debug.apk > debug-package/SIGNATURE.txt
+          (
+            cd debug-package
+            sha256sum app-debug.apk > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          {
+            printf 'variant=debug\ncheckout_commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'pull_request_head=%s\nworkflow_run_id=%s\n' "$PR_HEAD_SHA" "$GITHUB_RUN_ID"
+          } > debug-package/BUILD-INFO.txt
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ExamCountdown-debug-apk
-          path: ${{ env.APK_PATH }}
+          path: debug-package/
           if-no-files-found: error
