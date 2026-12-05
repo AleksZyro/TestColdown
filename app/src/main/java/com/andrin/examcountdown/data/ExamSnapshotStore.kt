@@ -47,11 +47,20 @@ internal class ExamSnapshotStore(
                 .sortedByDescending { it.changedAtEpochMillis }
         }
 
-    suspend fun addExam(exam: Exam) {
-        updateExams { current ->
-            (current + exam)
+    suspend fun addExam(exam: Exam, studySessions: List<SchoolEvent> = emptyList()) {
+        dataStore.edit { preferences ->
+            val exams = (decodeExams(preferences[examsKey]) + exam)
                 .distinctBy { it.id }
                 .sortedBy { it.startsAtEpochMillis }
+            val examsJson = json.encodeToString(exams)
+            if (preferences[examsKey] != examsJson) preferences[examsKey] = examsJson
+            if (studySessions.isNotEmpty()) {
+                val events = (decodeEvents(preferences[eventsKey]) + studySessions)
+                    .distinctBy { it.id }
+                    .sortedBy { it.startsAtEpochMillis }
+                val eventsJson = json.encodeToString(events)
+                if (preferences[eventsKey] != eventsJson) preferences[eventsKey] = eventsJson
+            }
         }
     }
 

@@ -552,7 +552,7 @@ fun ExamCountdownScreen(
     if (showAddDialog) {
         AddExamDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions ->
+            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions, onSaved ->
                 viewModel.addExam(
                     subject = subject,
                     title = title,
@@ -560,7 +560,8 @@ fun ExamCountdownScreen(
                     startsAtMillis = examMillis,
                     reminderAtMillis = reminderAtMillis,
                     reminderLeadTimesMinutes = reminderLeadTimes,
-                    studySessions = studySessions
+                    studySessions = studySessions,
+                    onSaved = onSaved
                 )
             }
         )
@@ -1796,7 +1797,7 @@ private fun PlanExamStudySessionsDialog(
 @Composable
 private fun AddExamDialog(
     onDismiss: () -> Unit,
-    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>) -> Unit
+    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
@@ -1820,6 +1821,9 @@ private fun AddExamDialog(
     var studyWeekdayValuesRaw by rememberSaveable { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
+
 
     val quickLeadTimes = remember(quickLeadTimesRaw) {
         parseLeadTimesMinutes(quickLeadTimesRaw)
@@ -1888,7 +1892,8 @@ private fun AddExamDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         title = { Text("Neue Prüfung") },
         text = {
             Column(
@@ -1897,7 +1902,15 @@ private fun AddExamDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (saveFailed) {
+                    Text(
+                        text = "Nicht gespeichert. Versuche es erneut.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 AppTextField(
+                    enabled = !saving,
                     value = subject,
                     onValueChange = { subject = it },
                     label = { Text("Fach (optional)") },
@@ -1906,6 +1919,7 @@ private fun AddExamDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Titel / Prüfung") },
@@ -1914,6 +1928,7 @@ private fun AddExamDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = location,
                     onValueChange = { location = it },
                     label = { Text("Ort (optional)") },
@@ -1922,6 +1937,7 @@ private fun AddExamDialog(
                 )
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openDateTimePicker(
                             context = context,
@@ -1957,6 +1973,7 @@ private fun AddExamDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Switch(
+                        enabled = !saving,
                         checked = reminderEnabled,
                         onCheckedChange = { checked -> reminderEnabled = checked }
                     )
@@ -1981,6 +1998,7 @@ private fun AddExamDialog(
                         quickOptions.forEach { option ->
                             val isSelected = option.first in quickLeadTimes
                             FilterChip(
+                                enabled = !saving,
                                 selected = isSelected,
                                 onClick = {
                                     quickLeadTimesRaw = toggleLeadTimePreset(
@@ -2011,6 +2029,7 @@ private fun AddExamDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Switch(
+                            enabled = !saving,
                             checked = exactReminderEnabled,
                             onCheckedChange = { checked -> exactReminderEnabled = checked }
                         )
@@ -2019,6 +2038,7 @@ private fun AddExamDialog(
 
                 if (reminderEnabled && exactReminderEnabled) {
                     OutlinedButton(
+                        enabled = !saving,
                         onClick = {
                             openDateTimePicker(
                                 context = context,
@@ -2072,6 +2092,7 @@ private fun AddExamDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Switch(
+                                enabled = !saving,
                                 checked = studyPlanEnabled,
                                 onCheckedChange = { checked ->
                                     studyPlanEnabled = checked
@@ -2084,6 +2105,7 @@ private fun AddExamDialog(
 
                         if (studyPlanEnabled) {
                             AppTextField(
+                                enabled = !saving,
                                 value = studyStartWeeksBeforeRaw,
                                 onValueChange = {
                                     studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -2095,6 +2117,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studyDurationMinutesRaw,
                                 onValueChange = {
                                     studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -2106,6 +2129,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studySessionCountRaw,
                                 onValueChange = {
                                     studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -2130,6 +2154,7 @@ private fun AddExamDialog(
                                 studyWeekdayOptions().forEach { option ->
                                     val isSelected = option.dayOfWeek in selectedStudyWeekdays
                                     FilterChip(
+                                        enabled = !saving,
                                         selected = isSelected,
                                         onClick = {
                                             val nextValues = selectedStudyWeekdays
@@ -2151,6 +2176,7 @@ private fun AddExamDialog(
                             }
 
                             OutlinedButton(
+                                enabled = !saving,
                                 onClick = {
                                     openTimePicker(
                                         context = context,
@@ -2193,8 +2219,9 @@ private fun AddExamDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && reminderValidationError == null,
+                enabled = !saving && title.isNotBlank() && reminderValidationError == null,
                 onClick = {
+                    if (saving) return@TextButton
                     val generatedStudySessions = if (studyPlanEnabled) {
                         val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                         val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
@@ -2253,6 +2280,8 @@ private fun AddExamDialog(
                         emptyList()
                     }
 
+                    saveFailed = false
+                    saving = true
                     onSave(
                         subject.ifBlank { null },
                         title,
@@ -2261,15 +2290,17 @@ private fun AddExamDialog(
                         if (reminderEnabled && exactReminderEnabled) selectedReminderMillis else null,
                         if (reminderEnabled) selectedLeadTimes else emptyList(),
                         generatedStudySessions
-                    )
-                    onDismiss()
+                    ) { saved ->
+                        saving = false
+                        if (saved) onDismiss() else saveFailed = true
+                    }
                 }
             ) {
-                Text("Speichern")
+                Text(if (saving) "Wird gespeichert …" else "Speichern")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }

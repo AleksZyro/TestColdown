@@ -266,8 +266,8 @@ class ExamRepository(
             }
         }
 
-    suspend fun addExam(exam: Exam) {
-        snapshotStore.addExam(exam)
+    suspend fun addExam(exam: Exam, studySessions: List<SchoolEvent> = emptyList()) {
+        snapshotStore.addExam(exam, studySessions)
     }
 
     suspend fun replaceIcalImportedExams(imported: List<Exam>) {
