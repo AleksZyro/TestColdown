@@ -17,7 +17,7 @@ def adb(*args, timeout=25):
 
 
 def tree():
-    adb("shell", "uiautomator", "dump", "--compressed", DUMP)
+    adb("shell", "uiautomator", "dump", DUMP)
     return ET.fromstring(adb("shell", "cat", DUMP))
 
 
@@ -32,15 +32,23 @@ def text_node(root, text):
 
 def wait_for(get, description, seconds=35):
     end = time.monotonic() + seconds
+    last = None
+    last_error = None
     while time.monotonic() < end:
         try:
-            result = get(tree())
+            last = tree()
+            result = get(last)
             if result is not None:
                 return result
-        except (subprocess.SubprocessError, ET.ParseError):
+        except (subprocess.SubprocessError, ET.ParseError) as error:
             # Android may be changing windows or starting the accessibility tree.
-            pass
+            last_error = error
         time.sleep(0.5)
+    if last is not None:
+        labels = {v for n in last.iter("node") for v in (n.get("text"), n.get("content-desc")) if v}
+        print(f"Visible labels on the disposable emulator: {sorted(labels)}", flush=True)
+    elif last_error is not None:
+        print(f"Failed to read the window: {last_error}", flush=True)
     raise RuntimeError(f"Timed out waiting for {description}")
 
 
@@ -102,4 +110,14 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        output = Path(sys.argv[1])
+        output.mkdir(parents=True, exist_ok=True)
+        try:
+            with (output / "failure-only.png").open("wb") as png:
+                subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        raise
