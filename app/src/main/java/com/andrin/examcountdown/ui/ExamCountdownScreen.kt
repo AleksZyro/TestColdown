@@ -1822,13 +1822,14 @@ private fun AddExamDialog(
         }
     }
 
-    val reminderValidationError = when {
-        !reminderEnabled -> null
-        selectedLeadTimes.isEmpty() -> "Wähle mindestens eine Erinnerungszeit."
-        exactReminderEnabled && selectedReminderMillis <= System.currentTimeMillis() -> "Erinnerungszeit liegt in der Vergangenheit"
-        exactReminderEnabled && selectedReminderMillis >= selectedExamMillis -> "Erinnerung muss vor Prüfungsbeginn liegen"
-        else -> null
-    }
+    val reminderValidationError = manualExamReminderError(
+        enabled = reminderEnabled,
+        hasRelativeInput = quickLeadTimesRaw.isNotBlank(),
+        relativeLeadTimes = selectedLeadTimes,
+        exactReminderAt = selectedReminderMillis.takeIf { exactReminderEnabled },
+        examStartsAt = selectedExamMillis,
+        now = System.currentTimeMillis()
+    )
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
     val studySessionCountPreview = studySessionCountRaw.toIntOrNull()
