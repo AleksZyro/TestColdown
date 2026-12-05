@@ -154,13 +154,7 @@ class IcalImporter {
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
                         "UID" -> uid = unescapeIcalText(value)
@@ -206,21 +200,6 @@ class IcalImporter {
         }
 
         return output
-    }
-
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
     }
 
     private fun parseDateTime(value: String, tzid: String?): Long? {

@@ -2,6 +2,7 @@ package com.andrin.examcountdown.data
 
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -59,6 +60,31 @@ class IcalEventStatusTest {
         assertEquals(listOf("Mathematik Prüfung"), IcalImporter().importFromRaw(calendar).exams.map { it.title })
         assertEquals(listOf("lesson:lesson-mixed@centerboard.ch"), TimetableIcalImporter().importFromRaw(calendar).lessons.map { it.id })
         assertEquals(listOf("Projektwoche Basel"), SchoolEventIcalImporter().importFromRaw(calendar).events.map { it.title })
+    }
+
+    @Test fun aQuotedTimezoneWithOtherQuotedParametersKeepsTheCorrectInstant() = runBlocking {
+        val calendar = calendar(
+            event("etP_math@centerboard.ch", "Mathematik Prüfung", "CONFIRMED"),
+            event("lesson-ny@centerboard.ch", "mat_l24B_HeiCa", "CONFIRMED"),
+            event("etT_trip@centerboard.ch", "Projektwoche Basel", "TENTATIVE")
+        ).replace("DTSTART:", """DTSTART;X-NOTE="a:b;c";TZID="America/New_York":""")
+            .replace("DTEND:", """DTEND;TZID="America/New_York":""")
+        val start = LocalDate.parse(day, DateTimeFormatter.BASIC_ISO_DATE).atTime(LocalTime.of(9, 0))
+            .atZone(ZoneId.of("America/New_York")).toInstant().toEpochMilli()
+
+        assertEquals(start, IcalImporter().importFromRaw(calendar).exams.single().startsAtEpochMillis)
+        assertEquals(start, TimetableIcalImporter().importFromRaw(calendar).lessons.single().startsAtEpochMillis)
+        assertEquals(start, SchoolEventIcalImporter().importFromRaw(calendar).events.single().startsAtEpochMillis)
+    }
+
+    @Test fun colonInsideAltRepDoesNotLeakIntoTheEventDescription() = runBlocking {
+        val calendar = calendar(
+            event("exam-altrep", "Mathematik Prüfung", "CONFIRMED")
+                .replace("END:VEVENT", """DESCRIPTION;ALTREP="cid:meeting@example.org":Raum A
+END:VEVENT""")
+        )
+
+        assertEquals(listOf("Mathematik Prüfung"), IcalImporter().importFromRaw(calendar).exams.map { it.title })
     }
 
     private fun calendar(vararg entries: String): String =
