@@ -180,12 +180,25 @@ class IcalImporter {
             lines.lastOrNull().equals("END:VCALENDAR", ignoreCase = true)) {
             "Ungültige iCal-Antwort"
         }
-        require(lines.count { it.equals("BEGIN:VCALENDAR", ignoreCase = true) } == 1 &&
-            lines.count { it.equals("END:VCALENDAR", ignoreCase = true) } == 1 &&
-            lines.count { it.equals("BEGIN:VEVENT", ignoreCase = true) } ==
-            lines.count { it.equals("END:VEVENT", ignoreCase = true) }) {
-            "Unvollständige iCal-Antwort"
+        // Equal counts do not prove that components close in order. A
+        // malformed response must not replace the last imported snapshot.
+        val open = ArrayDeque<String>()
+        for (index in 1 until lines.lastIndex) {
+            val line = lines[index]
+            when {
+                line.startsWith("BEGIN:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(component.isNotBlank() && component != "VCALENDAR" &&
+                        (component != "VEVENT" || open.isEmpty())) { "Unvollständige iCal-Antwort" }
+                    open.addLast(component)
+                }
+                line.startsWith("END:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(open.removeLastOrNull() == component) { "Unvollständige iCal-Antwort" }
+                }
+            }
         }
+        require(open.isEmpty()) { "Unvollständige iCal-Antwort" }
         return lines
     }
 

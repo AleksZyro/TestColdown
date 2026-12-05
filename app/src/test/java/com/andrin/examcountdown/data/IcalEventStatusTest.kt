@@ -107,6 +107,27 @@ END:VEVENT""")
         assertEquals("Unvollständige iCal-Antwort", error?.message)
     }
 
+    @Test fun reversedEventBoundariesAreRejectedEvenWhenTheCountsMatch() = runBlocking {
+        val raw = "BEGIN:VCALENDAR\nVERSION:2.0\nEnd:VEvent\nbegin:vevent\nEND:VCALENDAR"
+        val error = runCatching { IcalImporter().importFromRaw(raw) }.exceptionOrNull()
+        assertEquals("Unvollständige iCal-Antwort", error?.message)
+    }
+
+    @Test fun eventCannotCloseBeforeItsAlarm() = runBlocking {
+        val raw = calendar(event("exam-bad-alarm", "Mathematik Prüfung", "CONFIRMED", "Erinnerung"))
+            .replace("END:VALARM\nEND:VEVENT", "END:VEVENT\nEND:VALARM")
+        val error = runCatching { IcalImporter().importFromRaw(raw) }.exceptionOrNull()
+        assertEquals("Unvollständige iCal-Antwort", error?.message)
+    }
+
+    @Test fun validCalendarWithOnlyACancelledEventAndTimezoneCanStillReplaceAnOldSnapshot() = runBlocking {
+        val raw = calendar(
+            "BEGIN:VTIMEZONE\nTZID:Europe/Zurich\nBEGIN:STANDARD\nEND:STANDARD\nEND:VTIMEZONE",
+            event("etP_cancelled@centerboard.ch", "Mathematik Prüfung", "CANCELLED", "Frühere Erinnerung")
+        )
+        assertTrue(IcalImporter().importFromRaw(raw).exams.isEmpty())
+    }
+
     private fun calendar(vararg entries: String): String =
         "BEGIN:VCALENDAR\nVERSION:2.0\n" + entries.joinToString("\n") + "\nEND:VCALENDAR"
 
