@@ -31,6 +31,15 @@ class ManualExamEditsTest {
         }
     }
 
+    @Test fun missingSpringHourIsRejectedInsteadOfMovingTheReminder() {
+        val initial = manualExamPickerDateTime(Instant.parse("2027-03-27T09:00:00Z").toEpochMilli())
+        assertNull(manualExamPickerSelection(initial, 2027, 3, 28, 2, 30))
+        assertEquals(Instant.parse("2027-03-28T00:59:00Z").toEpochMilli(),
+            manualExamPickerSelection(initial, 2027, 3, 28, 1, 59))
+        assertEquals(Instant.parse("2027-03-28T01:00:00Z").toEpochMilli(),
+            manualExamPickerSelection(initial, 2027, 3, 28, 3, 0))
+    }
+
     @Test fun metadataEditPreservesIdAndExistingReminderRepresentation() {
         val updated = editedManualExam(
             original, " Mathematik ", " Algebra ", " B28 ", 2_000_000L, 1_000_000L, listOf(5L, 30L)

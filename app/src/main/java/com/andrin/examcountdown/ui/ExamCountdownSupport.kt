@@ -5,6 +5,7 @@ import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.widget.Toast
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.util.formatCountdown
@@ -650,7 +651,15 @@ internal fun openDateTimePicker(
             TimePickerDialog(
                 context,
                 { _, hourOfDay, minute ->
-                    onPicked(manualExamPickerSelection(initial, year, month + 1, dayOfMonth, hourOfDay, minute))
+                    val selected = manualExamPickerSelection(initial, year, month + 1, dayOfMonth, hourOfDay, minute)
+                    if (selected == null) {
+                        Toast.makeText(
+                            context, "Diese Uhrzeit gibt es wegen der Zeitumstellung nicht. Wähle eine andere Uhrzeit.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        onPicked(selected)
+                    }
                 },
                 initial.hour,
                 initial.minute,
