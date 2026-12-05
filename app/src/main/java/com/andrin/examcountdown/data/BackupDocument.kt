@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.data
 
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -9,6 +10,14 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 private val backupCollectionKeys = setOf("exams", "lessons", "events", "timetableChanges")
+
+internal fun encodeBackupDocument(json: Json, backup: AppBackup): String {
+    val encoded = json.encodeToString(backup)
+    require(encoded.length <= MAX_DECODED_BACKUP_CHARS) {
+        "Die Sicherung ist zu gross und könnte nicht wiederhergestellt werden."
+    }
+    return encoded
+}
 
 internal fun decodeBackupDocument(json: Json, raw: String): AppBackup {
     val document = runCatching { json.parseToJsonElement(raw) as? JsonObject }

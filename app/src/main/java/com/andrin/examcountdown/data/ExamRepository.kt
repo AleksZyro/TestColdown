@@ -19,6 +19,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -630,7 +632,7 @@ class ExamRepository(
             syncIntervalMinutes = readSyncIntervalMinutes(),
             showSyncStatusStrip = showSyncStatusStripFlow.first()
         )
-        return json.encodeToString(backup)
+        return withContext(Dispatchers.Default) { encodeBackupDocument(json, backup) }
     }
 
     suspend fun importBackupJson(raw: String): AppBackup {
@@ -640,7 +642,7 @@ class ExamRepository(
             "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
         }
 
-        val backup = decodeBackupDocument(json, normalizedRaw)
+        val backup = withContext(Dispatchers.Default) { decodeBackupDocument(json, normalizedRaw) }
 
         val sanitizedExams = backup.exams
             .distinctBy { it.id }

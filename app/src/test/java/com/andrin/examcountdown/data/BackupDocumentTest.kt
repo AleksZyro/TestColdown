@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.data
 
+import com.andrin.examcountdown.model.TimetableLesson
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -28,7 +29,7 @@ class BackupDocumentTest {
 
     @Test fun newEmptyExportsRetainTheirIdentityAndCanBeRestored() {
         val empty = AppBackup()
-        val document = json.encodeToString(empty)
+        val document = encodeBackupDocument(json, empty)
         assertTrue(json.parseToJsonElement(document).jsonObject.containsKey("schemaVersion"))
         assertTrue(json.parseToJsonElement(document).jsonObject.containsKey("exportedAtEpochMillis"))
         assertEquals(empty, decodeBackupDocument(json, document))
@@ -39,6 +40,24 @@ class BackupDocumentTest {
         assertEquals("Synthetisch", minimal.exams.single().title)
         assertTrue(decodeBackupDocument(json, """{"exportedAtEpochMillis":1792000000000}""").exams.isEmpty())
         assertTrue(decodeBackupDocument(json, """{"schemaVersion":1,"exams":[]}""").exams.isEmpty())
+    }
+
+    @Test fun exportRejectsADocumentThatWouldExceedTheRestoreLimit() {
+        val start = 1792000000000L
+        val lessons = List(8_500) { index ->
+            TimetableLesson(
+                id = "synthetic-lesson-$index",
+                title = "Synthetischer Unterricht",
+                startsAtEpochMillis = start + 45L * 60_000 * index,
+                endsAtEpochMillis = start + 45L * 60_000 * (index + 1)
+            )
+        }
+        val common = AppBackup(lessons = lessons.take(10))
+        assertEquals(common, decodeBackupDocument(json, encodeBackupDocument(json, common)))
+        val tooLarge = AppBackup(lessons = lessons)
+        assertTrue(json.encodeToString(tooLarge).length > MAX_DECODED_BACKUP_CHARS)
+        val error = assertThrows(IllegalArgumentException::class.java) { encodeBackupDocument(json, tooLarge) }
+        assertTrue(error.message.orEmpty().contains("nicht wiederhergestellt"))
     }
 
     @Test fun unknownVersionsAreNotRestorable() {
