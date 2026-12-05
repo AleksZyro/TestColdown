@@ -39,4 +39,23 @@ class WidgetWindowTest {
         assertEquals(listOf("last-hour", "cutoff"), selectWidgetItems(items, config, now, 5).map { it.id })
         assertEquals("last-hour", selectWidgetItems(items, config, now, 1, nextOnly = true).single().id)
     }
+
+    @Test fun endedLessonsAndAllDayEventsDoNotHideTheNextExam() {
+        val now = at("2026-12-08T23:00:00Z") // Midnight in Zurich
+        val items = listOf(
+            WidgetTimelineItem("day", "School event", now - 86_400_000L, now,
+                WidgetItemKind.EVENT, isAllDay = true),
+            WidgetTimelineItem("lesson", "Lesson", now - 45 * 60_000L, now, WidgetItemKind.LESSON),
+            exam("exam", "2026-12-08T23:00:00Z"),
+            exam("later", "2026-12-09T08:00:00Z")
+        )
+        val config = WidgetConfig(mode = WidgetMode.AGENDA)
+
+        assertEquals(listOf("day", "lesson", "exam", "later"),
+            selectWidgetItems(items, config, now - 1, 5).map { it.id })
+        assertEquals(listOf("exam", "later"), selectWidgetItems(items, config, now, 5).map { it.id })
+        assertEquals("exam", selectWidgetItems(items, config, now, 1, nextOnly = true).single().id)
+        assertEquals("later", selectWidgetItems(items, config, now + 1, 1, nextOnly = true).single().id)
+    }
+
 }

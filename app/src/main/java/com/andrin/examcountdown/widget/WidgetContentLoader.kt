@@ -96,8 +96,14 @@ items: List<WidgetTimelineItem>, config: WidgetConfig, now: Long, limit: Int, ne
             .toInstant().toEpochMilli()
     }
     val filtered = items.filter { item ->
+        // Lessons and events use [start, end); exams are represented as instants.
+        val notEnded = if (item.kind == WidgetItemKind.EXAM) {
+            item.startsAtEpochMillis >= now
+        } else {
+            item.endsAtEpochMillis > now
+        }
         (config.mode == WidgetMode.AGENDA || item.kind == WidgetItemKind.EXAM) &&
-            item.endsAtEpochMillis >= now && item.startsAtEpochMillis <= windowEnd &&
+            notEnded && item.startsAtEpochMillis <= windowEnd &&
             (!nextOnly || !item.isCancelled)
     }
 
