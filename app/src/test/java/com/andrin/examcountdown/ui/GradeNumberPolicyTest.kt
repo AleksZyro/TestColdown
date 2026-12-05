@@ -28,6 +28,14 @@ class GradeNumberPolicyTest {
         }
     }
 
+    @Test fun acceptsOnlyOrdinaryDecimalTextInTheCalculator() {
+        listOf("0x1p2", "4f", "4.5d", "4e0", "1_000").forEach {
+            assertNull(parseGradeNumber(it))
+        }
+        assertEquals(4.0, parseGradeNumber("4,")!!, 0.0)
+        assertEquals(0.5, parsePositiveGradeNumber(",5")!!, 0.0)
+    }
+
     @Test fun schoolGradesRespectBothScaleBoundaries() {
         assertEquals(1.0, parseSchoolGrade("1")!!, 0.0)
         assertEquals(6.0, parseSchoolGrade("6,0")!!, 0.0)
@@ -43,6 +51,23 @@ class GradeNumberPolicyTest {
         assertEquals(4.0, weightedGradeAverage(listOf(2.0 to 1e308, 6.0 to 1e308))!!, 0.0)
         assertEquals(5.0, weightedGradeAverage(listOf(2.0 to 1.0, 6.0 to 3.0))!!, 1e-12)
         assertNull(weightedGradeAverage(emptyList()))
+    }
+
+    @Test fun equivalentCategoryLabelsShareOneWeightedAverage() {
+        val grades = listOf(
+            Triple(2.0, 1.0, "Prüfungen"),
+            Triple(6.0, 3.0, " PRU\u0308FUNGEN "),
+            Triple(3.0, 1.0, "\u202f"),
+            Triple(5.0, 1.0, "allgemein"),
+            Triple(4.0, 1.0, "Mündliche  Tests"),
+            Triple(6.0, 1.0, "mündliche\u00a0tests"),
+        )
+
+        val results = gradeCategoryAverages(grades)
+        assertEquals(setOf("Allgemein", "Mündliche Tests", "Prüfungen"), results.keys)
+        assertEquals(4.0, results.getValue("Allgemein"), 1e-12)
+        assertEquals(5.0, results.getValue("Mündliche Tests"), 1e-12)
+        assertEquals(5.0, results.getValue("Prüfungen"), 1e-12)
     }
 
     @Test fun nextGradeNeverRoundsTheMinimumDown() {

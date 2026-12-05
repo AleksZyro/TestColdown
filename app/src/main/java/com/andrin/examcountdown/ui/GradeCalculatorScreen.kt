@@ -100,12 +100,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         row.grade.isNotBlank() && (parseSchoolGrade(row.grade) == null || parsePositiveGradeNumber(row.weight) == null)
     }
     val average = if (invalidRows) null else weightedGradeAverage(parsedRows.map { it.first to it.second })
-    val categoryAverages = parsedRows
-        .groupBy { it.third }
-        .mapValues { (_, items) ->
-            weightedGradeAverage(items.map { it.first to it.second })!!
-        }
-        .toSortedMap()
+    val categoryAverages = gradeCategoryAverages(parsedRows)
 
     val targetAverage = parseSchoolGrade(targetAverageText)
     val nextWeight = parsePositiveGradeNumber(nextWeightText)

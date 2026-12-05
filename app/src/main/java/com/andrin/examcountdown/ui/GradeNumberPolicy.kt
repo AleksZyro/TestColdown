@@ -2,12 +2,17 @@ package com.andrin.examcountdown.ui
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.text.Normalizer
+import java.util.Locale
 
 private const val SWISS_GROUP_SEPARATORS = " '’\u00A0\u202F"
 private val groupSeparator = Regex("[$SWISS_GROUP_SEPARATORS]")
 private val groupedGradeNumber = Regex(
     """[+-]?[0-9]{1,3}(?:[$SWISS_GROUP_SEPARATORS][0-9]{3})+(?:[.,][0-9]+)?"""
 )
+
+private val decimalGradeNumber = Regex("""[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)""")
+private val categorySpaces = Regex("""[\s\p{Zs}]+""")
 
 /** Accept decimal commas and dots without treating them as thousands separators. */
 internal fun parseGradeNumber(raw: String): Double? {
@@ -18,6 +23,7 @@ internal fun parseGradeNumber(raw: String): Double? {
     } else {
         input
     }
+    if (!decimalGradeNumber.matches(decimal)) return null
     return decimal.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
 }
 
@@ -34,6 +40,15 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     val weight = values.sumOf { it.second / scale }
     return values.sumOf { it.first * (it.second / scale) } / weight
 }
+
+private fun normalizedGradeCategory(raw: String): String =
+    Normalizer.normalize(raw, Normalizer.Form.NFC).replace(categorySpaces, " ").trim().ifBlank { "Allgemein" }
+
+internal fun gradeCategoryAverages(grades: List<Triple<Double, Double, String>>): Map<String, Double> =
+    grades.groupBy { normalizedGradeCategory(it.third).lowercase(Locale.ROOT) }.values.associate { group ->
+        val label = normalizedGradeCategory(group.first().third)
+        label to checkNotNull(weightedGradeAverage(group.map { it.first to it.second }))
+    }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
 
 // A displayed minimum must never round down. Decimal arithmetic also keeps
 // exact thresholds (for example 6.00 or 37.50) from jumping to the next cent.
