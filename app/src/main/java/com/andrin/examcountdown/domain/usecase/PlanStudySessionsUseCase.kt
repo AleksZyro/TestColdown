@@ -63,11 +63,14 @@ class PlanStudySessionsUseCase(
         var index = 0
         while (!currentDate.isAfter(lastDate) && index < 500 && sessions.size < maxCount) {
             if (currentDate.dayOfWeek in params.weekdays) {
-                val sessionStart = currentDate
-                    .atTime(hour, minute)
-                    .atZone(params.schoolZone)
+                val requestedStart = currentDate.atTime(hour, minute)
+                val sessionStart = requestedStart.atZone(params.schoolZone)
                 val startsAtMillis = sessionStart.toInstant().toEpochMilli()
-                if (startsAtMillis > nowMillis && startsAtMillis < params.examStartsAtMillis) {
+                val endsAtMillis = sessionStart.plusMinutes(params.durationMinutes.toLong()).toInstant().toEpochMilli()
+                // Do not push a study session through a clock gap or into the exam itself.
+                if (sessionStart.toLocalDateTime() == requestedStart &&
+                    startsAtMillis > nowMillis && endsAtMillis <= params.examStartsAtMillis
+                ) {
                     sessions += SchoolEvent(
                         id = "manual-study:$seed:$index",
                         title = baseTitle,
@@ -75,7 +78,7 @@ class PlanStudySessionsUseCase(
                         location = safeLocation,
                         description = "Lern-Session für ${params.examTitle.trim()}",
                         startsAtEpochMillis = startsAtMillis,
-                        endsAtEpochMillis = sessionStart.plusMinutes(params.durationMinutes.toLong()).toInstant().toEpochMilli(),
+                        endsAtEpochMillis = endsAtMillis,
                         isAllDay = false,
                         source = "manual"
                     )
