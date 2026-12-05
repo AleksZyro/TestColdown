@@ -23,6 +23,28 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = android.app.Application::class)
 class BackupRestoreIntegrationTest {
     @Test
+    fun openingAndDiscardingAPreviewCannotChangeTheStore() = runBlocking {
+        val store = TestPreferences()
+        val repository = ExamRepository(ApplicationProvider.getApplicationContext(), store)
+        val original = Exam(id = "before", title = "Vorhanden", startsAtEpochMillis = 1_000L)
+        val incoming = Exam(id = "after", title = "Aus Sicherung", startsAtEpochMillis = 2_000L)
+        repository.addExam(original)
+        val writes = store.writes
+        val raw = Json.encodeToString(AppBackup(exams = listOf(incoming, incoming)))
+
+        // Inspect a valid backup without applying it.
+        val prepared = repository.prepareBackupRestore(raw)
+        assertEquals(listOf(incoming), prepared.exams)
+        assertEquals(writes, store.writes)
+        assertEquals(listOf(original), repository.readSnapshot())
+
+        // Only the confirmation path applies the same prepared data.
+        repository.restoreBackup(prepared)
+        assertEquals(writes + 1, store.writes)
+        assertEquals(prepared.exams, repository.readSnapshot())
+    }
+
+    @Test
     fun unrelatedJsonIsRejectedBeforeChangingTheStoredSnapshot() = runBlocking {
         val store = TestPreferences()
         val repository = ExamRepository(ApplicationProvider.getApplicationContext(), store)

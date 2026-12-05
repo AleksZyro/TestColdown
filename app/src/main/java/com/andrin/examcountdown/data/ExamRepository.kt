@@ -635,33 +635,13 @@ class ExamRepository(
         return withContext(Dispatchers.Default) { encodeBackupDocument(json, backup) }
     }
 
-    suspend fun importBackupJson(raw: String): AppBackup {
-        val normalizedRaw = raw.trim()
-        require(normalizedRaw.isNotBlank()) { "Backup ist leer." }
-        require(normalizedRaw.length <= MAX_DECODED_BACKUP_CHARS) {
-            "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
-        }
+    suspend fun importBackupJson(raw: String): AppBackup = restoreBackup(prepareBackupRestore(raw))
 
-        val backup = withContext(Dispatchers.Default) { decodeBackupDocument(json, normalizedRaw) }
+    internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
+        withContext(Dispatchers.Default) { prepareBackupDocument(json, raw) }
 
-        val sanitizedExams = backup.exams
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedLessons = backup.lessons
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedEvents = backup.events
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedChanges = backup.timetableChanges
-            .sortedByDescending { it.changedAtEpochMillis }
-            .distinctBy { entry ->
-                "${entry.lessonId}|${entry.changeType}|${entry.startsAtEpochMillis}|${entry.oldValue.orEmpty()}|${entry.newValue.orEmpty()}|${entry.changedAtEpochMillis}"
-            }
-
+    internal suspend fun restoreBackup(prepared: PreparedBackupRestore): AppBackup {
+        val backup = prepared.source
         val sanitizedUrl = normalizeImportedIcalUrl(backup.iCalUrl)
         val sanitizedQuietHours = QuietHoursConfig(
             enabled = backup.quietHours.enabled,
@@ -671,16 +651,16 @@ class ExamRepository(
 
         preferencesDataStore.edit { preferences ->
             preferences[examsKey] = json.encodeToString(
-                sanitizedExams
+                prepared.exams
             )
             preferences[lessonsKey] = json.encodeToString(
-                sanitizedLessons
+                prepared.lessons
             )
             preferences[eventsKey] = json.encodeToString(
-                sanitizedEvents
+                prepared.events
             )
             preferences[timetableChangesKey] = json.encodeToString(
-                sanitizedChanges
+                prepared.changes
             )
 
             if (sanitizedUrl != null) {

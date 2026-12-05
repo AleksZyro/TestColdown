@@ -8,6 +8,7 @@ import com.andrin.examcountdown.data.AppBackup
 import com.andrin.examcountdown.data.AppLockVerificationResult
 import com.andrin.examcountdown.data.CollisionRuleSettings
 import com.andrin.examcountdown.data.ExamRepository
+import com.andrin.examcountdown.data.PreparedBackupRestore
 import com.andrin.examcountdown.data.IcalSyncEngine
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.QuietHoursConfig
@@ -442,10 +443,13 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importBackupJson(raw: String, onDone: (Result<AppBackup>) -> Unit) {
+    internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
+        repository.prepareBackupRestore(raw)
+
+    internal fun restoreBackup(prepared: PreparedBackupRestore, onDone: (Result<AppBackup>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
-                val backup = repository.importBackupJson(raw)
+                val backup = repository.restoreBackup(prepared)
                 ExamReminderScheduler.syncFromStoredExams(getApplication())
                 IcalSyncScheduler.scheduleFromRepository(getApplication())
                 WidgetUpdater.updateAll(getApplication())

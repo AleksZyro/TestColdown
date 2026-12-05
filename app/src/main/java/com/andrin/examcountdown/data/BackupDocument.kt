@@ -68,3 +68,22 @@ internal fun decodeBackupDocument(json: Json, raw: String): AppBackup {
     return runCatching { json.decodeFromJsonElement<AppBackup>(document) }
         .getOrElse { throw IllegalArgumentException("Backup-Datei ist ungültig.", it) }
 }
+
+/** A validated snapshot ready to show and apply. No stored data is accessed here. */
+internal class PreparedBackupRestore internal constructor(val source: AppBackup) {
+    val exams = source.exams.distinctBy { it.id }.sortedBy { it.startsAtEpochMillis }
+    val lessons = source.lessons.distinctBy { it.id }.sortedBy { it.startsAtEpochMillis }
+    val events = source.events.distinctBy { it.id }.sortedBy { it.startsAtEpochMillis }
+    val changes = source.timetableChanges.sortedByDescending { it.changedAtEpochMillis }.distinctBy { entry ->
+        "${entry.lessonId}|${entry.changeType}|${entry.startsAtEpochMillis}|${entry.oldValue.orEmpty()}|${entry.newValue.orEmpty()}|${entry.changedAtEpochMillis}"
+    }
+}
+
+internal fun prepareBackupDocument(json: Json, raw: String): PreparedBackupRestore {
+    val normalized = raw.trim()
+    require(normalized.isNotBlank()) { "Backup ist leer." }
+    require(normalized.length <= MAX_DECODED_BACKUP_CHARS) {
+        "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
+    }
+    return PreparedBackupRestore(decodeBackupDocument(json, normalized))
+}
