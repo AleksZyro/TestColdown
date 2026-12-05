@@ -10,6 +10,7 @@ import com.andrin.examcountdown.data.IcalHttpClient
 import com.andrin.examcountdown.data.IcalSyncEngine
 import com.andrin.examcountdown.data.SyncCoordinator
 import com.andrin.examcountdown.data.SyncExecutionResult
+import com.andrin.examcountdown.data.previewStudyCalendar
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -59,6 +60,40 @@ class SyncPipelineIntegrationTest {
         IcalHttpClient.resetConnectionFactoryForTest()
         SyncCoordinator.resetRepositoryFactoryForTest()
         IcalSyncEngine.resetWidgetUpdateHookForTest()
+    }
+
+    @Test
+    fun beta15BackupKeepsEditedSessionsAndWarnsBeforeReplanningTheirSlot() = runBlocking {
+        // Beta 15 used a timestamp and index, not an exam-scoped event ID.
+        val backup = """
+            {
+              "schemaVersion":10,
+              "exportedAtEpochMillis":1788264000000,
+              "exams":[{"id":"fixture-exam","title":"Mathematik","startsAtEpochMillis":1880000000000}],
+              "events":[{
+                "id":"manual-study:1788264000000:0","title":"Lernen: Mathematik","type":"INFO",
+                "description":"Bearbeitete Notiz","startsAtEpochMillis":1879900000000,
+                "endsAtEpochMillis":1879903600000,"source":"manual"
+              }]
+            }
+        """.trimIndent()
+        repository.importBackupJson(backup)
+        val legacy = repository.readEventsSnapshot().single()
+        assertEquals("manual-study:1788264000000:0", legacy.id)
+        assertEquals("Bearbeitete Notiz", legacy.description)
+        val planned = listOf(legacy.copy(id = "fresh-preview-id", description = "Lern-Session für Mathematik"))
+
+        val preview = previewStudyCalendar("fixture-exam", planned, repository.readEventsSnapshot())
+        assertEquals(1, preview.newCount)
+        assertEquals(1, preview.possibleLegacyOverlapCount)
+        // Deliberate confirmation adds the scoped slot, not a rewrite of the
+        // unidentified legacy event. Subsequent saves are still idempotent.
+        assertEquals(1, repository.addStudySessions("fixture-exam", planned))
+        val after = repository.readEventsSnapshot()
+        assertEquals(2, after.size)
+        assertEquals(legacy, after.single { it.id == legacy.id })
+        assertEquals(0, previewStudyCalendar("fixture-exam", planned, after).possibleLegacyOverlapCount)
+        assertEquals(0, repository.addStudySessions("fixture-exam", planned))
     }
 
     @Test

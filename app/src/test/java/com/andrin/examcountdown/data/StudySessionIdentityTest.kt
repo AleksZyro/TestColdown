@@ -26,10 +26,24 @@ class StudySessionIdentityTest {
     fun previewCountsOnlyMissingSlotsForTheRequestedExam() {
         val later = generated.copy(startsAtEpochMillis = 20_000L, endsAtEpochMillis = 25_000L)
         val planned = listOf(generated, later)
-        val existing = setOf(scopeStudySessions("exam-a", listOf(generated)).single().id)
-        assertEquals(1, countNewStudySessions("exam-a", planned, existing))
-        assertEquals(2, countNewStudySessions("exam-b", planned, existing))
-        assertEquals(0, countNewStudySessions("exam-a", listOf(generated), existing))
+        val existing = scopeStudySessions("exam-a", listOf(generated))
+        assertEquals(1, previewStudyCalendar("exam-a", planned, existing).newCount)
+        assertEquals(2, previewStudyCalendar("exam-b", planned, existing).newCount)
+        assertEquals(0, previewStudyCalendar("exam-a", listOf(generated), existing).newCount)
+    }
+
+    @Test
+    fun legacyWarningOnlyAppliesToMatchingNewSlotsWithoutGuessingTheExam() {
+        val legacy = generated.copy(id = "manual-study:1788264000000:0", description = "Eigene Notiz")
+        val userEvent = generated.copy(id = "manual-other")
+        val anotherTime = legacy.copy(endsAtEpochMillis = generated.endsAtEpochMillis + 1_000L)
+        val calendar = listOf(legacy, userEvent, anotherTime)
+        assertEquals(StudyCalendarPreview(1, 1), previewStudyCalendar("exam-a", listOf(generated), calendar))
+        assertEquals(StudyCalendarPreview(1, 1), previewStudyCalendar("exam-b", listOf(generated), calendar))
+        assertEquals(StudyCalendarPreview(1, 0), previewStudyCalendar("exam-a", listOf(generated), listOf(userEvent, anotherTime)))
+        val withSaved = calendar + scopeStudySessions("exam-a", listOf(generated))
+        assertEquals(StudyCalendarPreview(0, 0), previewStudyCalendar("exam-a", listOf(generated), withSaved))
+        assertEquals("Eigene Notiz", calendar.first().description)
     }
 
     @Test

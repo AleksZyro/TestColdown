@@ -134,7 +134,7 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
-import com.andrin.examcountdown.data.countNewStudySessions
+import com.andrin.examcountdown.data.previewStudyCalendar
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
@@ -1598,9 +1598,8 @@ private fun PlanExamStudySessionsDialog(
         }
     }
 
-    val existingIds = remember(calendarEvents) { calendarEvents.mapTo(HashSet()) { it.id } }
-    val newSessionCount = remember(exam.id, studyPreview, existingIds) {
-        studyPreview?.let { countNewStudySessions(exam.id, it, existingIds) }
+    val calendarPreview = remember(exam.id, studyPreview, calendarEvents) {
+        studyPreview?.let { previewStudyCalendar(exam.id, it, calendarEvents) }
     }
 
     AlertDialog(
@@ -1711,10 +1710,18 @@ private fun PlanExamStudySessionsDialog(
                     Text("Session-Uhrzeit: ${formatMinutesOfDay(studyStartMinutesOfDay)}")
                 }
 
-                val previewText = studyPlanPreviewMessage(studyPreview?.size, studySessionCountPreview, newSessionCount)
+                val previewText = studyPlanPreviewMessage(studyPreview?.size, studySessionCountPreview, calendarPreview?.newCount)
                 previewText?.let { message ->
                     Text(
                         text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                studyPlanLegacyOverlapMessage(calendarPreview?.possibleLegacyOverlapCount ?: 0)?.let { warning ->
+                    Text(
+                        text = warning,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

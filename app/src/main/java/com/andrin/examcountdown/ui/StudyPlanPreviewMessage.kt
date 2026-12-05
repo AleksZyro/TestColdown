@@ -12,3 +12,9 @@ internal fun studyPlanPreviewMessage(possible: Int?, requested: Int?, new: Int?)
     new == 1 -> "Es wird 1 Lern-Session erstellt."
     else -> "Es werden $new Lern-Sessions erstellt."
 }
+
+internal fun studyPlanLegacyOverlapMessage(count: Int): String? = when {
+    count <= 0 -> null
+    count == 1 -> "Ein älterer Lerntermin hat dieselbe Zeit. Beim Speichern kann ein zusätzlicher Eintrag entstehen."
+    else -> "$count geplante Termine haben die gleiche Zeit wie ältere Lerntermine. Beim Speichern können zusätzliche Einträge entstehen."
+}
