@@ -640,14 +640,7 @@ class ExamRepository(
             "Backup ist zu groß (max. ${MAX_BACKUP_CHARS / 1_000} KB)."
         }
 
-        val backup = runCatching { json.decodeFromString<AppBackup>(normalizedRaw) }
-            .getOrElse { throwable ->
-                throw IllegalArgumentException("Backup-Datei ist ungültig.", throwable)
-            }
-
-        require(backup.schemaVersion in 1..AppBackup.CURRENT_SCHEMA_VERSION) {
-            "Nicht unterstützte Backup-Version (${backup.schemaVersion})."
-        }
+        val backup = decodeBackupDocument(json, normalizedRaw)
 
         val sanitizedExams = backup.exams
             .distinctBy { it.id }

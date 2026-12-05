@@ -1,0 +1,50 @@
+package com.andrin.examcountdown.data
+
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupDocumentTest {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Test fun unrelatedJsonAndVersionAloneAreNotRestorable() {
+        for (raw in listOf("{}", """{"unrelated":"notes"}""", """{"schemaVersion":10}""", "[]")) {
+            assertThrows(IllegalArgumentException::class.java) { decodeBackupDocument(json, raw) }
+        }
+    }
+
+    @Test fun malformedKnownPayloadIsNotRestorable() {
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeBackupDocument(json, """{"schemaVersion":10,"exams":{}}""")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            decodeBackupDocument(json, """{"exportedAtEpochMillis":-1,"exams":[]}""")
+        }
+    }
+
+    @Test fun newEmptyExportsRetainTheirIdentityAndCanBeRestored() {
+        val empty = AppBackup()
+        val document = json.encodeToString(empty)
+        assertTrue(json.parseToJsonElement(document).jsonObject.containsKey("schemaVersion"))
+        assertTrue(json.parseToJsonElement(document).jsonObject.containsKey("exportedAtEpochMillis"))
+        assertEquals(empty, decodeBackupDocument(json, document))
+    }
+
+    @Test fun legacyExportsWithOmittedDefaultsStillWork() {
+        val minimal = decodeBackupDocument(json, """{"exams":[{"title":"Synthetisch","startsAtEpochMillis":1793000000000}]}""")
+        assertEquals("Synthetisch", minimal.exams.single().title)
+        assertTrue(decodeBackupDocument(json, """{"exportedAtEpochMillis":1792000000000}""").exams.isEmpty())
+        assertTrue(decodeBackupDocument(json, """{"schemaVersion":1,"exams":[]}""").exams.isEmpty())
+    }
+
+    @Test fun unknownVersionsAreNotRestorable() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            decodeBackupDocument(json, """{"schemaVersion":999,"exams":[]}""")
+        }
+        assertTrue(error.message.orEmpty().contains("Nicht unterstützte Backup-Version"))
+    }
+}

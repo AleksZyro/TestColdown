@@ -930,7 +930,8 @@ fun ExamCountdownScreen(
     if (showBackupImportDialog) {
         BackupPasswordDialog(
             title = "Backup Import",
-            message = "Falls die Datei verschlüsselt ist, Passwort eingeben.",
+            message = "Der Import ersetzt vorhandene Prüfungen, Stundenpläne und Termine. " +
+                "Falls die Datei verschlüsselt ist, gib das Passwort ein.",
             password = backupImportPassword,
             confirmLabel = "Importieren",
             onPasswordChange = { backupImportPassword = it },
