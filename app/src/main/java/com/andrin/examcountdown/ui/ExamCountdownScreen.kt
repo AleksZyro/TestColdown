@@ -135,6 +135,8 @@ import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
 import com.andrin.examcountdown.data.readBackupDocument
+import com.andrin.examcountdown.data.writeDocumentData
+import com.andrin.examcountdown.data.writeDocumentText
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
@@ -158,7 +160,6 @@ import com.andrin.examcountdown.util.formatReminderDateTime
 import com.andrin.examcountdown.util.formatReminderLeadTime
 import com.andrin.examcountdown.util.formatSyncDateTime
 import com.andrin.examcountdown.util.formatTimeRange
-import java.io.OutputStream
 import java.net.URI
 import java.security.KeyStore
 import java.time.LocalTime
@@ -451,6 +452,21 @@ fun ExamCountdownScreen(
         }
     }
 
+    fun launchDocumentExport(success: String, failure: String, write: suspend () -> Unit) {
+        scope.launch {
+            val message = try {
+                write()
+                success
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                "$failure: $detail"
+            }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -458,15 +474,8 @@ fun ExamCountdownScreen(
         pendingBackupJson = null
         if (uri == null) return@rememberLauncherForActivityResult
 
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(backupJson) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("Backup exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
+        launchDocumentExport("Backup exportiert.", "Backup fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, backupJson)
         }
     }
 
@@ -503,15 +512,8 @@ fun ExamCountdownScreen(
         val payload = pendingCsvExport ?: return@rememberLauncherForActivityResult
         pendingCsvExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(payload.second) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("CSV-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} exportiert.", "CSV-Export fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, payload.second)
         }
     }
 
@@ -521,19 +523,10 @@ fun ExamCountdownScreen(
         val payload = pendingPdfExport ?: return@rememberLauncherForActivityResult
         pendingPdfExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                writeSimplePdf(
-                    outputStream = output,
-                    title = payload.first,
-                    lines = payload.second
-                )
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} als PDF exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("PDF-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} als PDF exportiert.", "PDF-Export fehlgeschlagen") {
+            writeDocumentData({ context.contentResolver.openOutputStream(uri) }) { output ->
+                writeSimplePdf(output, payload.first, payload.second)
+            }
         }
     }
 

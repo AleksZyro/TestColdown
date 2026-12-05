@@ -347,8 +347,11 @@ internal fun writeSimplePdf(
     }
 
     document.finishPage(page)
-    document.writeTo(outputStream)
-    document.close()
+    try {
+        document.writeTo(outputStream)
+    } finally {
+        document.close()
+    }
 }
 
 internal fun formatDurationMillis(durationMillis: Long): String {
