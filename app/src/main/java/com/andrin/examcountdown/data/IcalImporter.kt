@@ -119,16 +119,18 @@ class IcalImporter {
         val events = mutableListOf<ParsedIcalEvent>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
         var summary: String? = null
         var description: String? = null
         var location: String? = null
         var startsAt: Long? = null
 
-        lines.forEach { line ->
+        directIcalEventLines(lines).forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
                     summary = null
                     description = null
@@ -137,7 +139,7 @@ class IcalImporter {
                 }
 
                 "END:VEVENT" -> {
-                    if (inEvent && startsAt != null && !summary.isNullOrBlank()) {
+                    if (inEvent && !cancelled && startsAt != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
                             summary = summary.orEmpty(),
@@ -162,6 +164,7 @@ class IcalImporter {
 
                     when (key) {
                         "UID" -> uid = unescapeIcalText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
                         "SUMMARY" -> summary = unescapeIcalText(value)
                         "DESCRIPTION" -> description = unescapeIcalText(value)
                         "LOCATION" -> location = unescapeIcalText(value)
