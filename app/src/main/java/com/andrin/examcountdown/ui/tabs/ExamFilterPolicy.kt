@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.ui.tabs
 
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.util.SchoolTime
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
@@ -38,7 +39,7 @@ internal fun filterExams(
     details: Map<String, ExamSearchDetails>,
     filters: ExamFilters,
     now: Long,
-    zone: ZoneId = ZoneId.systemDefault()
+    zone: ZoneId = SchoolTime.schoolZone
 ): List<Exam> {
     val searchTerms = normalizeSearch(filters.query).split(searchWordSeparator).filter { it.isNotEmpty() }
     val end = filters.window.maxDaysAhead?.let {

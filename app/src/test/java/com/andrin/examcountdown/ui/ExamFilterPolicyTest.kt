@@ -5,6 +5,7 @@ import com.andrin.examcountdown.ui.tabs.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.ZonedDateTime
+import java.util.TimeZone
 
 class ExamFilterPolicyTest {
     private val now = 1_000_000L
@@ -35,6 +36,26 @@ class ExamFilterPolicyTest {
         val sorted = filterExams(exams, emptyMap(), ExamFilters(sort = ExamSortMode.TITLE_AZ), now)
         assertEquals(far, sorted.first())
         assertEquals("Nächste Prüfung", examSpotlightHeading(nextUpcomingExam(sorted, now)!!, overall))
+    }
+
+    @Test fun schoolTimeWindowDoesNotChangeWhenThePhoneUsesUtc() {
+        val original = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        try {
+            for ((start, lastMoment) in listOf(
+                "2026-03-24T12:00:00+01:00" to "2026-03-31T12:00:00+02:00",
+                "2026-10-20T12:00:00+02:00" to "2026-10-27T12:00:00+01:00"
+            )) {
+                val now = ZonedDateTime.parse(start).toInstant().toEpochMilli()
+                val boundary = ZonedDateTime.parse(lastMoment).toInstant().toEpochMilli()
+                val inside = near.copy(startsAtEpochMillis = boundary)
+                val outside = far.copy(startsAtEpochMillis = boundary + 1)
+                assertEquals(start, listOf(inside), filterExams(listOf(inside, outside), emptyMap(),
+                    ExamFilters(window = ExamWindowFilter.NEXT_7), now))
+            }
+        } finally {
+            TimeZone.setDefault(original)
+        }
     }
 
     @Test fun pastExamsAreNeverLabelledAsNext() {
