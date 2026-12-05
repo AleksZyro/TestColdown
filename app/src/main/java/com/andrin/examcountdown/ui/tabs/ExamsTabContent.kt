@@ -306,7 +306,9 @@ fun ExamsTabContent(
                         shape = MaterialTheme.shapes.large
                     ) {
                         Text(
-                            text = "Keine weiteren Prüfungen im aktuellen Filter.",
+                            text = if (filters.query.isNotBlank() || filters.subject != SUBJECT_FILTER_ALL ||
+                                filters.window != ExamWindowFilter.ALL
+                            ) "Keine weiteren Prüfungen im aktuellen Filter." else "Keine weiteren Prüfungen.",
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -71,14 +71,19 @@ class StudyWorldUiTest {
     private val exam = Exam(id = "sample", title = "Lineare Funktionen", subject = "Mathematik",
         startsAtEpochMillis = System.currentTimeMillis() + 86_400_000L)
 
-    private fun show(dark: Boolean, empty: Boolean = false, accessible: Boolean = false,
-                     onEvent: (ExamsTabEvent) -> Unit = {}) {
+    private fun show(
+        dark: Boolean,
+        empty: Boolean = false,
+        accessible: Boolean = false,
+        exams: List<Exam> = listOf(exam),
+        onEvent: (ExamsTabEvent) -> Unit = {}
+    ) {
         compose.setContent {
             renderedView = LocalView.current
             ExamCountdownTheme(darkTheme = dark, accessibilityMode = accessible) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ExamsTabContent(
-                        ExamsTabUiState(exams = if (empty) emptyList() else listOf(exam),
+                        ExamsTabUiState(exams = if (empty) emptyList() else exams,
                             showSetupGuideCard = false), onEvent
                     )
                 }
@@ -147,6 +152,19 @@ class StudyWorldUiTest {
         }
         compose.onNodeWithContentDescription("Filter Mathematik entfernen").assertIsDisplayed()
         compose.onNodeWithContentDescription("Filter 7 Tage entfernen").assertIsDisplayed()
+    }
+
+    @Test fun theFocusAndRemainingExamsCanBeReadTogether() {
+        show(dark = true, exams = listOf(
+            exam.copy(startsAtEpochMillis = exam.startsAtEpochMillis + 18_000_000L),
+            exam.copy(id = "literature", title = "Literatur", subject = "Englisch",
+                startsAtEpochMillis = exam.startsAtEpochMillis + 172_800_000L),
+            exam.copy(id = "science", title = "Mechanik", subject = "Physik",
+                startsAtEpochMillis = exam.startsAtEpochMillis + 259_200_000L)
+        ))
+        compose.onNodeWithText("Nächste Prüfung").assertIsDisplayed()
+        compose.onNodeWithText("Literatur").assertIsDisplayed()
+        screenshot("exams-overview")
     }
 
     @Test fun darkThemeKeepsTheStudyActionReadable() {
