@@ -1,5 +1,8 @@
 package com.andrin.examcountdown.ui
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 /** Accept decimal commas as well as dots; non-finite values cannot be a grade or weight. */
 internal fun parseGradeNumber(raw: String): Double? =
     raw.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
@@ -17,3 +20,36 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     val weight = values.sumOf { it.second / scale }
     return values.sumOf { it.first * (it.second / scale) } / weight
 }
+
+// A displayed minimum must never round down. Decimal arithmetic also keeps
+// exact thresholds (for example 6.00 or 37.50) from jumping to the next cent.
+internal fun minimumNextGrade(
+    grades: List<Pair<Double, Double>>,
+    targetAverage: Double,
+    nextWeight: Double
+): BigDecimal {
+    val target = BigDecimal.valueOf(targetAverage)
+    val weight = BigDecimal.valueOf(nextWeight)
+    val amount = grades.fold(target.multiply(weight)) { sum, (grade, existingWeight) ->
+        sum.add(target.subtract(BigDecimal.valueOf(grade)).multiply(BigDecimal.valueOf(existingWeight)))
+    }
+    return amount.divide(weight, 2, RoundingMode.CEILING)
+}
+
+internal fun minimumPointsForGrade(
+    targetGrade: Double,
+    minGrade: Double,
+    maxGrade: Double,
+    maxPoints: Double
+): BigDecimal {
+    val lower = BigDecimal.valueOf(minGrade)
+    val upper = BigDecimal.valueOf(maxGrade)
+    val cap = BigDecimal.valueOf(maxPoints)
+    return BigDecimal.valueOf(targetGrade).subtract(lower)
+        .multiply(cap)
+        .divide(upper.subtract(lower), 2, RoundingMode.CEILING)
+        .min(cap)
+}
+
+internal fun formatMinimum(value: BigDecimal): String =
+    value.setScale(maxOf(2, value.stripTrailingZeros().scale())).toPlainString().replace('.', ',')

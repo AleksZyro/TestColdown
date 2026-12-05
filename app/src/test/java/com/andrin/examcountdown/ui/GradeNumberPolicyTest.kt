@@ -32,4 +32,21 @@ class GradeNumberPolicyTest {
         assertEquals(5.0, weightedGradeAverage(listOf(2.0 to 1.0, 6.0 to 3.0))!!, 1e-12)
         assertNull(weightedGradeAverage(emptyList()))
     }
+
+    @Test fun nextGradeNeverRoundsTheMinimumDown() {
+        // An exact 4.004 minimum would have been displayed as 4.00.
+        val result = minimumNextGrade(listOf(4.496 to 1.0), 4.25, 1.0)
+        assertEquals("4,01", formatMinimum(result))
+    }
+
+    @Test fun exactGradeAndLargeWeightsAreHandledAsDecimals() {
+        assertEquals("6,00", formatMinimum(minimumNextGrade(listOf(2.0 to 0.3), 4.0, 0.3)))
+        assertEquals("4,00", formatMinimum(minimumNextGrade(listOf(4.0 to 1e308), 4.0, 1e-308)))
+    }
+
+    @Test fun targetPointsOnlyRoundUpAndNeverExceedMaximum() {
+        assertEquals("66,67", formatMinimum(minimumPointsForGrade(4.3332, 1.0, 6.0, 100.0)))
+        assertEquals("37,50", formatMinimum(minimumPointsForGrade(4.0, 1.0, 5.0, 50.0)))
+        assertEquals("12,345", formatMinimum(minimumPointsForGrade(6.0, 1.0, 6.0, 12.345)))
+    }
 }

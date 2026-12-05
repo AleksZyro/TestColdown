@@ -115,9 +115,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         nextWeight > 0.0 &&
         average != null
     ) {
-        // Divide before summing; no grade-times-weight product can overflow.
-        (targetAverage + parsedRows.sumOf { (targetAverage - it.first) * (it.second / nextWeight) })
-            .takeIf { it.isFinite() }
+        minimumNextGrade(parsedRows.map { it.first to it.second }, targetAverage, nextWeight)
     } else {
         null
     }
@@ -154,7 +152,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         validScale &&
         validPointsRange
     ) {
-        ((targetGradeByPoints!! - minGrade!!) / (maxGrade!! - minGrade)) * maxPoints!!
+        minimumPointsForGrade(targetGradeByPoints!!, minGrade!!, maxGrade!!, maxPoints!!)
     } else {
         null
     }
@@ -300,17 +298,20 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
 
                 CalculatorResult(
                     title = "Nächste Note",
-                    value = requiredNextGrade?.let { formatNumber(it) } ?: "–",
+                    value = when {
+                        requiredNextGrade == null -> "–"
+                        requiredNextGrade > 6.toBigDecimal() -> "Nicht erreichbar"
+                        else -> formatMinimum(requiredNextGrade.max(1.toBigDecimal()))
+                    },
                     detail = when {
                         invalidRows -> "Korrigiere zuerst die markierten Notenzeilen."
                         targetAverage == null || nextWeight == null -> "Gib einen gültigen Zielschnitt und ein Gewicht ein."
-                        average == null -> "Trage zuerst mindestens eine Note ein."
-                        requiredNextGrade == null -> "Diese Gewichtung ist zu gross für eine verlässliche Berechnung."
-                        requiredNextGrade > 6.0 -> "Mit einer einzigen weiteren Note nicht erreichbar – auch eine 6 reicht nicht."
-                        requiredNextGrade <= 1.0 -> "Ziel bereits abgesichert – selbst mit einer 1 in der nächsten Prüfung."
-                        else -> "Diese Note brauchst du mindestens für deinen Zielschnitt."
+                        average == null || requiredNextGrade == null -> "Trage zuerst mindestens eine Note ein."
+                        requiredNextGrade > 6.toBigDecimal() -> "Mit einer einzigen weiteren Note nicht erreichbar: Auch eine 6 reicht nicht."
+                        requiredNextGrade <= 1.toBigDecimal() -> "Ziel bereits abgesichert, selbst mit einer 1 in der nächsten Prüfung."
+                        else -> "Benötigte Note, bei Bedarf auf zwei Nachkommastellen aufgerundet."
                     },
-                    warning = requiredNextGrade != null && requiredNextGrade > 6.0
+                    warning = requiredNextGrade != null && requiredNextGrade > 6.toBigDecimal()
                 )
             }
         }
@@ -412,8 +413,8 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     colors = fieldColors
                 )
 
-                val neededPointsText = neededPointsForTarget?.let { formatNumber(it) } ?: "-"
-                val maxPointsHint = maxPoints?.let { formatNumber(it) } ?: "-"
+                val neededPointsText = neededPointsForTarget?.let(::formatMinimum) ?: "-"
+                val maxPointsHint = maxPoints?.let { formatMinimum(it.toBigDecimal()) } ?: "-"
                 Text(
                     text = "Benötigte Punkte für Zielnote: $neededPointsText / $maxPointsHint",
                     style = MaterialTheme.typography.titleSmall,
