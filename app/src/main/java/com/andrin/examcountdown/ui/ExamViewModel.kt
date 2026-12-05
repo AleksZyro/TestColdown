@@ -16,6 +16,7 @@ import com.andrin.examcountdown.data.SyncExecutionResult
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.toSyncErrorMessage
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.reminder.normalizedReminderLeadTimes
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderScheduler
@@ -285,6 +286,33 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
             }
             ExamReminderScheduler.scheduleExamReminder(getApplication(), exam)
             WidgetUpdater.updateAll(getApplication())
+        }
+    }
+
+    fun editExam(
+        original: Exam,
+        updated: Exam,
+        onSaved: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val saved = try {
+                repository.updateManualExam(original, updated)
+            } catch (_: java.io.IOException) {
+                false
+            }
+            if (saved && original != updated) {
+                // Workers read the latest title/location at delivery. Only replace
+                // pending work when the schedule itself has changed.
+                if (original.startsAtEpochMillis != updated.startsAtEpochMillis ||
+                    original.reminderAtEpochMillis != updated.reminderAtEpochMillis ||
+                    original.normalizedReminderLeadTimes() != updated.normalizedReminderLeadTimes()
+                ) {
+                    ExamReminderScheduler.clearStoredExamReminders(getApplication(), updated.id)
+                    ExamReminderScheduler.scheduleExamReminder(getApplication(), updated)
+                }
+                WidgetUpdater.updateAll(getApplication())
+            }
+            onSaved(saved)
         }
     }
 
@@ -598,6 +626,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
             ExamsTabEvent.OpenHelp,
             ExamsTabEvent.OpenSyncDiagnostics,
             ExamsTabEvent.AddExam,
+            is ExamsTabEvent.EditExam,
             is ExamsTabEvent.PlanStudy -> Unit
         }
     }

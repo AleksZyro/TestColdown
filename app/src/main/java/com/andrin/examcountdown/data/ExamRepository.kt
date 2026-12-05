@@ -270,6 +270,9 @@ class ExamRepository(
         snapshotStore.addExam(exam)
     }
 
+    suspend fun updateManualExam(original: Exam, updated: Exam): Boolean =
+        snapshotStore.updateManualExam(original, updated)
+
     suspend fun replaceIcalImportedExams(imported: List<Exam>) {
         snapshotStore.replaceIcalImportedExams(imported)
     }

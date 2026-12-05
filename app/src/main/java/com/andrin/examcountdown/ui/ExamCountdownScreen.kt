@@ -93,6 +93,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -136,6 +137,8 @@ import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.model.isManual
+import com.andrin.examcountdown.reminder.normalizedReminderLeadTimes
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableChangeType
@@ -249,6 +252,7 @@ fun ExamCountdownScreen(
     val gradesTabUiState by viewModel.gradesTabUiState.collectAsStateWithLifecycle()
     val isDarkMode = isAppDarkTheme()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var editingExamId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIcalDialog by rememberSaveable { mutableStateOf(false) }
     var showOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var showReminderSettingsDialog by rememberSaveable { mutableStateOf(false) }
@@ -564,6 +568,36 @@ fun ExamCountdownScreen(
                 )
             }
         )
+    }
+
+    val editingExam = exams.firstOrNull { it.id == editingExamId && it.isManual }
+    if (editingExam != null) {
+        key(editingExam.id) {
+            val original = remember { editingExam }
+            var saving by remember { mutableStateOf(false) }
+            var saveError by remember { mutableStateOf<String?>(null) }
+            AddExamDialog(
+                existingExam = original,
+                saving = saving,
+                saveError = saveError,
+                onDismiss = { editingExamId = null },
+                onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, _ ->
+                    saving = true
+                    saveError = null
+                    val updated = editedManualExam(
+                        original, subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes
+                    )
+                    viewModel.editExam(original, updated) { saved ->
+                        saving = false
+                        if (saved) {
+                            if (editingExamId == original.id) editingExamId = null
+                        } else {
+                            saveError = "Nicht gespeichert. Prüfe die Prüfungsliste und öffne den Eintrag erneut."
+                        }
+                    }
+                }
+            )
+        }
     }
 
     val activeStudyPlanExam = studyPlanExam
@@ -1247,6 +1281,9 @@ fun ExamCountdownScreen(
                                 ExamsTabEvent.HideSetupGuide -> {
                                     viewModel.onExamsEvent(event)
                                 }
+                                is ExamsTabEvent.EditExam -> {
+                                    if (event.exam.isManual) editingExamId = event.exam.id
+                                }
                                 is ExamsTabEvent.PlanStudy -> {
                                     studyPlanExam = event.exam
                                     studyPlanExamPresentation = buildExamPresentation(event.exam)
@@ -1785,23 +1822,33 @@ private fun PlanExamStudySessionsDialog(
 
 @Composable
 private fun AddExamDialog(
+    existingExam: Exam? = null,
+    saving: Boolean = false,
+    saveError: String? = null,
     onDismiss: () -> Unit,
     onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    var subject by rememberSaveable { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
-    var location by rememberSaveable { mutableStateOf("") }
-    var selectedExamMillis by rememberSaveable {
-        mutableLongStateOf(System.currentTimeMillis() + 24L * 60L * 60L * 1000L)
+    val existingLeadTimes = existingExam?.normalizedReminderLeadTimes().orEmpty()
+    val existingExact = existingExam?.reminderAtEpochMillis
+    val defaultExamMillis = remember {
+        existingExam?.startsAtEpochMillis ?: System.currentTimeMillis() + 24L * 60L * 60L * 1000L
     }
-    var reminderEnabled by rememberSaveable { mutableStateOf(true) }
-    var quickLeadTimesRaw by rememberSaveable { mutableStateOf("30, 1440") }
-    var exactReminderEnabled by rememberSaveable { mutableStateOf(false) }
-    var reminderManuallySet by rememberSaveable { mutableStateOf(false) }
+    var subject by rememberSaveable { mutableStateOf(existingExam?.subject.orEmpty()) }
+    var title by rememberSaveable { mutableStateOf(existingExam?.title.orEmpty()) }
+    var location by rememberSaveable { mutableStateOf(existingExam?.location.orEmpty()) }
+    var selectedExamMillis by rememberSaveable { mutableLongStateOf(defaultExamMillis) }
+    var reminderEnabled by rememberSaveable {
+        mutableStateOf(existingExam == null || existingLeadTimes.isNotEmpty() || existingExact != null)
+    }
+    var quickLeadTimesRaw by rememberSaveable {
+        mutableStateOf(if (existingExam == null) "30, 1440" else existingLeadTimes.joinToString(", "))
+    }
+    var exactReminderEnabled by rememberSaveable { mutableStateOf(existingExact != null) }
+    var reminderManuallySet by rememberSaveable { mutableStateOf(existingExact != null) }
     var selectedReminderMillis by rememberSaveable {
-        mutableLongStateOf(System.currentTimeMillis() + 24L * 60L * 60L * 1000L - 30L * 60L * 1000L)
+        mutableLongStateOf(existingExact ?: defaultExamMillis - 30L * 60L * 1000L)
     }
     var studyPlanEnabled by rememberSaveable { mutableStateOf(false) }
     var studyStartWeeksBeforeRaw by rememberSaveable { mutableStateOf("3") }
@@ -1811,8 +1858,12 @@ private fun AddExamDialog(
     var studyStartMinutesOfDay by rememberSaveable { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val quickLeadTimes = remember(quickLeadTimesRaw) {
-        parseLeadTimesMinutes(quickLeadTimesRaw)
+    val quickLeadTimes = remember(quickLeadTimesRaw, existingExam) {
+        if (existingExam != null) {
+            quickLeadTimesRaw.split(',').mapNotNull { it.trim().toLongOrNull() }.sorted()
+        } else {
+            parseLeadTimesMinutes(quickLeadTimesRaw)
+        }
     }
     val selectedLeadTimes = remember(reminderEnabled, quickLeadTimes) {
         if (!reminderEnabled) {
@@ -1828,7 +1879,8 @@ private fun AddExamDialog(
         relativeLeadTimes = selectedLeadTimes,
         exactReminderAt = selectedReminderMillis.takeIf { exactReminderEnabled },
         examStartsAt = selectedExamMillis,
-        now = System.currentTimeMillis()
+        now = System.currentTimeMillis(),
+        permitRetainedElapsedExact = existingExact == selectedReminderMillis
     )
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -1879,8 +1931,8 @@ private fun AddExamDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Neue Prüfung") },
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (existingExam == null) "Neue Prüfung" else "Prüfung bearbeiten") },
         text = {
             Column(
                 modifier = Modifier
@@ -1974,10 +2026,9 @@ private fun AddExamDialog(
                             FilterChip(
                                 selected = isSelected,
                                 onClick = {
-                                    quickLeadTimesRaw = toggleLeadTimePreset(
-                                        currentRaw = quickLeadTimesRaw,
-                                        minutes = option.first
-                                    )
+                                    val next = if (isSelected) quickLeadTimes - option.first
+                                    else quickLeadTimes + option.first
+                                    quickLeadTimesRaw = next.sorted().joinToString(", ")
                                 },
                                 label = { Text(option.second) }
                             )
@@ -2031,7 +2082,7 @@ private fun AddExamDialog(
                     }
                 }
 
-                reminderValidationError?.let { error ->
+                (reminderValidationError ?: saveError)?.let { error ->
                     Text(
                         text = error,
                         color = MaterialTheme.colorScheme.error,
@@ -2039,7 +2090,7 @@ private fun AddExamDialog(
                     )
                 }
 
-                Surface(
+                if (existingExam == null) Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                     shape = MaterialTheme.shapes.medium
                 ) {
@@ -2184,7 +2235,7 @@ private fun AddExamDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = title.isNotBlank() && reminderValidationError == null,
+                enabled = !saving && title.isNotBlank() && reminderValidationError == null,
                 onClick = {
                     val generatedStudySessions = if (studyPlanEnabled) {
                         val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -2253,14 +2304,14 @@ private fun AddExamDialog(
                         if (reminderEnabled) selectedLeadTimes else emptyList(),
                         generatedStudySessions
                     )
-                    onDismiss()
+                    if (existingExam == null) onDismiss()
                 }
             ) {
                 Text("Speichern")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }

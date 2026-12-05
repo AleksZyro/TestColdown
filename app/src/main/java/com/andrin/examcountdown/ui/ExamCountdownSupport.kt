@@ -16,7 +16,6 @@ import java.io.OutputStream
 import java.net.URI
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 internal data class ChangelogVersion(
     val versionName: String,
@@ -643,35 +642,23 @@ internal fun openDateTimePicker(
     initialMillis: Long,
     onPicked: (Long) -> Unit
 ) {
-    val initial = Calendar.getInstance().apply { timeInMillis = initialMillis }
+    val initial = manualExamPickerDateTime(initialMillis)
 
     DatePickerDialog(
         context,
         { _, year, month, dayOfMonth ->
-            val selected = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, month)
-                set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                set(Calendar.HOUR_OF_DAY, initial.get(Calendar.HOUR_OF_DAY))
-                set(Calendar.MINUTE, initial.get(Calendar.MINUTE))
-            }
-
             TimePickerDialog(
                 context,
                 { _, hourOfDay, minute ->
-                    selected.set(Calendar.HOUR_OF_DAY, hourOfDay)
-                    selected.set(Calendar.MINUTE, minute)
-                    selected.set(Calendar.SECOND, 0)
-                    selected.set(Calendar.MILLISECOND, 0)
-                    onPicked(selected.timeInMillis)
+                    onPicked(manualExamPickerSelection(initial, year, month + 1, dayOfMonth, hourOfDay, minute))
                 },
-                initial.get(Calendar.HOUR_OF_DAY),
-                initial.get(Calendar.MINUTE),
+                initial.hour,
+                initial.minute,
                 true
             ).show()
         },
-        initial.get(Calendar.YEAR),
-        initial.get(Calendar.MONTH),
-        initial.get(Calendar.DAY_OF_MONTH)
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth
     ).show()
 }

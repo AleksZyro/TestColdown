@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -530,11 +531,19 @@ internal fun NoExamResultsCard(
 }
 
 @Composable
+private fun EditExamButton(title: String, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick) {
+        Icon(Icons.Outlined.Edit, contentDescription = "Prüfung «$title» bearbeiten")
+    }
+}
+
+@Composable
 internal fun NextExamHero(
     exam: Exam,
     presentation: ExamPresentation,
     now: Long,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -565,6 +574,7 @@ internal fun NextExamHero(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
+                    if (onEdit != null) EditExamButton(presentation.title, onEdit)
                     FilledTonalIconButton(
                         onClick = onDelete,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -733,6 +743,7 @@ internal fun ExamCard(
     now: Long,
     collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -804,6 +815,7 @@ internal fun ExamCard(
                         contentDescription = "Lern-Sessions planen"
                     )
                 }
+                if (onEdit != null) EditExamButton(presentation.title, onEdit)
                 FilledTonalIconButton(
                     onClick = onDelete,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
