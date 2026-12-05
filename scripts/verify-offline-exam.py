@@ -104,7 +104,11 @@ def main():
     open_add_dialog()
     tap(wait_for(visible_exam_input, "the three add-exam fields"))
     adb("shell", "input", "text", TITLE)
-    tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action"))
+    wait_for(lambda x: text_node(x, TITLE), "the typed fictional exam title")
+    # On the pinned portrait emulator the IME covers the bottom of the dialog.
+    # Accessibility can still report the obscured Save button's previous bounds.
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action after closing the keyboard"))
     wait_for(lambda x: text_node(x, TITLE), "the fictional exam after saving")
     time.sleep(1)
 
