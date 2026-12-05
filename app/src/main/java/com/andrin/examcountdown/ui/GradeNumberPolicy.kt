@@ -45,10 +45,12 @@ private fun normalizedGradeCategory(raw: String): String =
     Normalizer.normalize(raw, Normalizer.Form.NFC).replace(categorySpaces, " ").trim().ifBlank { "Allgemein" }
 
 internal fun gradeCategoryAverages(grades: List<Triple<Double, Double, String>>): Map<String, Double> =
-    grades.groupBy { normalizedGradeCategory(it.third).lowercase(Locale.ROOT) }.values.associate { group ->
-        val label = normalizedGradeCategory(group.first().third)
-        label to checkNotNull(weightedGradeAverage(group.map { it.first to it.second }))
-    }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    grades.groupBy { normalizedGradeCategory(it.third).lowercase(Locale.ROOT) }
+        .toSortedMap()
+        .values.associate { group ->
+            val label = normalizedGradeCategory(group.first().third)
+            label to checkNotNull(weightedGradeAverage(group.map { it.first to it.second }))
+        }
 
 // A displayed minimum must never round down. Decimal arithmetic also keeps
 // exact thresholds (for example 6.00 or 37.50) from jumping to the next cent.

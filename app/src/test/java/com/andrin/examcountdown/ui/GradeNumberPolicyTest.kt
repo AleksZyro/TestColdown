@@ -53,6 +53,18 @@ class GradeNumberPolicyTest {
         assertNull(weightedGradeAverage(emptyList()))
     }
 
+    @Test fun sortingKeepsDistinctUnicodeCategories() {
+        val categories = gradeCategoryAverages(listOf(
+            Triple(3.0, 1.0, "I"),
+            Triple(5.0, 1.0, "İ"),
+            Triple(4.0, 1.0, "ı")
+        ))
+        assertEquals(listOf("I", "İ", "ı"), categories.keys.toList())
+        assertEquals(3.0, categories.getValue("I"), 0.000001)
+        assertEquals(5.0, categories.getValue("İ"), 0.000001)
+        assertEquals(4.0, categories.getValue("ı"), 0.000001)
+    }
+
     @Test fun equivalentCategoryLabelsShareOneWeightedAverage() {
         val grades = listOf(
             Triple(2.0, 1.0, "Prüfungen"),
