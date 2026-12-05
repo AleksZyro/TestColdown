@@ -134,6 +134,7 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
+import com.andrin.examcountdown.data.countNewStudySessions
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
@@ -573,6 +574,7 @@ fun ExamCountdownScreen(
         PlanExamStudySessionsDialog(
             exam = activeStudyPlanExam,
             presentation = activeStudyPlanPresentation,
+            calendarEvents = agendaTabUiState.events,
             onDismiss = {
                 studyPlanExam = null
                 studyPlanExamPresentation = null
@@ -1532,6 +1534,7 @@ private fun AppUnlockDialog(
 private fun PlanExamStudySessionsDialog(
     exam: Exam,
     presentation: ExamPresentation,
+    calendarEvents: List<SchoolEvent>,
     onDismiss: () -> Unit,
     onSaveSessions: (List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
@@ -1561,7 +1564,7 @@ private fun PlanExamStudySessionsDialog(
             .map { DayOfWeek.of(it) }
     }
 
-    val studyPreviewCount = remember(
+    val studyPreview = remember(
         presentation.subject,
         presentation.title,
         exam.location,
@@ -1591,8 +1594,13 @@ private fun PlanExamStudySessionsDialog(
                 weekdays = selectedStudyWeekdays.toSet(),
                 startMinutesOfDay = studyStartMinutesOfDay,
                 schoolZone = schoolZone
-            ).size
+            )
         }
+    }
+
+    val existingIds = remember(calendarEvents) { calendarEvents.mapTo(HashSet()) { it.id } }
+    val newSessionCount = remember(exam.id, studyPreview, existingIds) {
+        studyPreview?.let { countNewStudySessions(exam.id, it, existingIds) }
     }
 
     AlertDialog(
@@ -1703,14 +1711,7 @@ private fun PlanExamStudySessionsDialog(
                     Text("Session-Uhrzeit: ${formatMinutesOfDay(studyStartMinutesOfDay)}")
                 }
 
-                val previewText = when {
-                    studyPreviewCount == null -> null
-                    studyPreviewCount == 0 -> "Aktuell würden keine Lern-Sessions vor der Prüfung entstehen."
-                    studyPreviewCount == 1 -> "Es wird 1 Lern-Session erstellt."
-                    studySessionCountPreview != null && studyPreviewCount < studySessionCountPreview ->
-                        "Es passen nur $studyPreviewCount von ${studySessionCountPreview} Sessions in den Zeitraum."
-                    else -> "Es werden $studyPreviewCount Lern-Sessions erstellt."
-                }
+                val previewText = studyPlanPreviewMessage(studyPreview?.size, studySessionCountPreview, newSessionCount)
                 previewText?.let { message ->
                     Text(
                         text = message,

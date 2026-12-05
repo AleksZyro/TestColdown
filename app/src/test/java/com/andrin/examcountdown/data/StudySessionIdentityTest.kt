@@ -23,6 +23,16 @@ class StudySessionIdentityTest {
     }
 
     @Test
+    fun previewCountsOnlyMissingSlotsForTheRequestedExam() {
+        val later = generated.copy(startsAtEpochMillis = 20_000L, endsAtEpochMillis = 25_000L)
+        val planned = listOf(generated, later)
+        val existing = setOf(scopeStudySessions("exam-a", listOf(generated)).single().id)
+        assertEquals(1, countNewStudySessions("exam-a", planned, existing))
+        assertEquals(2, countNewStudySessions("exam-b", planned, existing))
+        assertEquals(0, countNewStudySessions("exam-a", listOf(generated), existing))
+    }
+
+    @Test
     fun aDifferentExamOrTimeSlotRemainsADifferentEvent() {
         val original = scopeStudySessions("exam-a", listOf(generated)).single()
         val otherExam = scopeStudySessions("exam-b", listOf(generated)).single()

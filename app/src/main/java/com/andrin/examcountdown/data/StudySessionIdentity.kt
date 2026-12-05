@@ -12,3 +12,6 @@ internal fun scopeStudySessions(examId: String, sessions: List<SchoolEvent>): Li
         session.copy(id = "manual-study:exam:$scope:${session.startsAtEpochMillis}:${session.endsAtEpochMillis}")
     }.distinctBy { it.id }
 }
+
+internal fun countNewStudySessions(examId: String, planned: List<SchoolEvent>, existingIds: Set<String>): Int =
+    scopeStudySessions(examId, planned).count { it.id !in existingIds }
