@@ -9,9 +9,30 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
-private val backupCollectionKeys = setOf("exams", "lessons", "events", "timetableChanges")
+private enum class BackupCollection(val key: String, val label: String, val limit: Int) {
+    EXAMS("exams", "Prüfungen", 5_000),
+    LESSONS("lessons", "Lektionen", 15_000),
+    EVENTS("events", "Termine", 8_000),
+    CHANGES("timetableChanges", "Stundenplanänderungen", 500)
+}
+
+private fun requireBackupCollectionLimits(count: (BackupCollection) -> Int) {
+    for (collection in BackupCollection.entries) {
+        require(count(collection) <= collection.limit) {
+            "Die Sicherung enthält zu viele ${collection.label} (max. ${collection.limit})."
+        }
+    }
+}
 
 internal fun encodeBackupDocument(json: Json, backup: AppBackup): String {
+    requireBackupCollectionLimits {
+        when (it) {
+            BackupCollection.EXAMS -> backup.exams.size
+            BackupCollection.LESSONS -> backup.lessons.size
+            BackupCollection.EVENTS -> backup.events.size
+            BackupCollection.CHANGES -> backup.timetableChanges.size
+        }
+    }
     val encoded = json.encodeToString(backup)
     require(encoded.length <= MAX_DECODED_BACKUP_CHARS) {
         "Die Sicherung ist zu gross und könnte nicht wiederhergestellt werden."
@@ -35,11 +56,13 @@ internal fun decodeBackupDocument(json: Json, raw: String): AppBackup {
         require(value != null && value > 0) { "Backup-Datei ist ungültig." }
         value
     }
-    val collections = backupCollectionKeys.mapNotNull { document[it] as? JsonArray }
+    val collections = BackupCollection.entries.associateWith { document[it.key] as? JsonArray }
+    requireBackupCollectionLimits { collections[it]?.size ?: 0 }
+    val usableCollections = collections.values.filterNotNull()
     // Older exports omitted default fields. Preserve identifiable legacy data,
     // but a bare object (or a version number alone) cannot restore a snapshot.
-    require(timestamp != null || collections.any { it.isNotEmpty() } ||
-        (version != null && collections.isNotEmpty())) {
+    require(timestamp != null || usableCollections.any { it.isNotEmpty() } ||
+        (version != null && usableCollections.isNotEmpty())) {
         "Datei enthält keine erkennbaren TestColdown-Sicherungsdaten."
     }
     return runCatching { json.decodeFromJsonElement<AppBackup>(document) }

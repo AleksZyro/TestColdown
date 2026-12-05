@@ -646,17 +646,14 @@ class ExamRepository(
 
         val sanitizedExams = backup.exams
             .distinctBy { it.id }
-            .take(MAX_BACKUP_EXAMS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedLessons = backup.lessons
             .distinctBy { it.id }
-            .take(MAX_BACKUP_LESSONS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedEvents = backup.events
             .distinctBy { it.id }
-            .take(MAX_BACKUP_EVENTS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedChanges = backup.timetableChanges
@@ -664,7 +661,6 @@ class ExamRepository(
             .distinctBy { entry ->
                 "${entry.lessonId}|${entry.changeType}|${entry.startsAtEpochMillis}|${entry.oldValue.orEmpty()}|${entry.newValue.orEmpty()}|${entry.changedAtEpochMillis}"
             }
-            .take(MAX_BACKUP_TIMETABLE_CHANGES)
 
         val sanitizedUrl = normalizeImportedIcalUrl(backup.iCalUrl)
         val sanitizedQuietHours = QuietHoursConfig(
@@ -820,10 +816,6 @@ class ExamRepository(
         private const val PIN_HASH_ALGORITHM: String = "PBKDF2WithHmacSHA256"
         private const val PIN_HASH_ITERATIONS: Int = 120_000
         private const val PIN_HASH_KEY_LENGTH_BITS: Int = 256
-        private const val MAX_BACKUP_EXAMS: Int = 5_000
-        private const val MAX_BACKUP_LESSONS: Int = 15_000
-        private const val MAX_BACKUP_EVENTS: Int = 8_000
-        private const val MAX_BACKUP_TIMETABLE_CHANGES: Int = 500
     }
 }
 

@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.data
 
+import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.TimetableLesson
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -58,6 +59,22 @@ class BackupDocumentTest {
         assertTrue(json.encodeToString(tooLarge).length > MAX_DECODED_BACKUP_CHARS)
         val error = assertThrows(IllegalArgumentException::class.java) { encodeBackupDocument(json, tooLarge) }
         assertTrue(error.message.orEmpty().contains("nicht wiederhergestellt"))
+    }
+
+    @Test fun recordLimitRejectsTheWholeDocumentInsteadOfLosingEntries() {
+        val exams = List(5_001) { index ->
+            Exam(id = "synthetic-$index", title = "Test", startsAtEpochMillis = 1793000000000L)
+        }
+        val atLimit = AppBackup(exams = exams.take(5_000))
+        val valid = encodeBackupDocument(json, atLimit)
+        assertEquals(5_000, decodeBackupDocument(json, valid).exams.size)
+
+        val overLimit = AppBackup(exams = exams)
+        val legacy = json.encodeToString(overLimit)
+        assertTrue(legacy.length < MAX_DECODED_BACKUP_CHARS)
+        val rejected = assertThrows(IllegalArgumentException::class.java) { decodeBackupDocument(json, legacy) }
+        assertTrue(rejected.message.orEmpty().contains("Prüfungen"))
+        assertThrows(IllegalArgumentException::class.java) { encodeBackupDocument(json, overLimit) }
     }
 
     @Test fun unknownVersionsAreNotRestorable() {
