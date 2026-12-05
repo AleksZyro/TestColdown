@@ -2,6 +2,8 @@ package com.andrin.examcountdown.ui.tabs
 
 import com.andrin.examcountdown.model.Exam
 import java.text.Normalizer
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 internal const val SUBJECT_FILTER_ALL = "Alle Fächer"
@@ -35,10 +37,13 @@ internal fun filterExams(
     exams: List<Exam>,
     details: Map<String, ExamSearchDetails>,
     filters: ExamFilters,
-    now: Long
+    now: Long,
+    zone: ZoneId = ZoneId.systemDefault()
 ): List<Exam> {
     val searchTerms = normalizeSearch(filters.query).split(searchWordSeparator).filter { it.isNotEmpty() }
-    val end = filters.window.maxDaysAhead?.let { now + it * 86_400_000L }
+    val end = filters.window.maxDaysAhead?.let {
+        Instant.ofEpochMilli(now).atZone(zone).plusDays(it.toLong()).toInstant().toEpochMilli()
+    }
     fun title(exam: Exam) = (details[exam.id]?.title ?: exam.title).lowercase(Locale.ROOT)
     fun subject(exam: Exam) = (details[exam.id]?.subject ?: exam.subject).orEmpty()
     val result = exams.filter { exam ->

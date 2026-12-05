@@ -4,6 +4,7 @@ import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.ui.tabs.*
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.ZonedDateTime
 
 class ExamFilterPolicyTest {
     private val now = 1_000_000L
@@ -37,6 +38,28 @@ class ExamFilterPolicyTest {
         val filters = ExamFilters(window = ExamWindowFilter.NEXT_7)
         assertEquals(listOf(near, edge), filterExams(listOf(past, edge, near, far), emptyMap(), filters, now))
         assertEquals(listOf(edge), filterExams(listOf(near, edge), emptyMap(), filters, now + 101))
+    }
+
+    @Test fun sevenDaysKeepsTheSameLocalTimeAcrossSpringClockChange() {
+        assertLocalSevenDayWindow("2027-03-23T09:00:00+01:00[Europe/Zurich]")
+    }
+
+    @Test fun sevenDaysKeepsTheSameLocalTimeAcrossAutumnClockChange() {
+        assertLocalSevenDayWindow("2027-10-26T09:00:00+02:00[Europe/Zurich]")
+    }
+
+    private fun assertLocalSevenDayWindow(start: String) {
+        val localNow = ZonedDateTime.parse(start)
+        val nowMillis = localNow.toInstant().toEpochMilli()
+        val localCutoff = localNow.plusDays(7).toInstant().toEpochMilli()
+        val atCutoff = near.copy(id = "cutoff", startsAtEpochMillis = localCutoff)
+        val afterCutoff = far.copy(id = "after", startsAtEpochMillis = localCutoff + 30 * 60_000L)
+        val filters = ExamFilters(window = ExamWindowFilter.NEXT_7)
+
+        assertEquals(
+            listOf(atCutoff),
+            filterExams(listOf(afterCutoff, atCutoff), emptyMap(), filters, nowMillis, localNow.zone)
+        )
     }
 
     @Test fun searchUsesPresentedTitleSubjectAndLocation() {
