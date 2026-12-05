@@ -79,12 +79,39 @@ def open_add_dialog():
         tap(node)
     raise RuntimeError("Could not reach the exam tab after dismissing first-run dialogs")
 
+
 def visible_exam_input(root):
     fields = [n for n in root.iter("node") if n.get("class") == "android.widget.EditText"]
     # The add dialog shows subject, title and room, in that order.
     if len(fields) != 3 or not any(n.get("text") == "Speichern" for n in root.iter("node")):
         return None
     return fields[1]
+
+
+def restart():
+    adb("shell", "am", "force-stop", PKG)
+    launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=45)
+    if "Status: ok" not in launch.splitlines():
+        raise RuntimeError("Android did not restart the app")
+
+
+def screenshot(path):
+    with path.open("wb") as png:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
+
+
+def large_text_overview(root):
+    exam = text_node(root, TITLE)
+    add = text_node(root, "Neue Prüfung")
+    if exam is None or add is None:
+        return None
+    boxes = [tuple(map(int, re.findall(r"\d+", node.get("bounds", "")))) for node in (exam, add)]
+    if any(len(box) != 4 or box[2] <= box[0] or box[3] <= box[1] for box in boxes):
+        return None
+    (ex0, ey0, ex1, ey1), (ax0, ay0, ax1, ay1) = boxes
+    if ex0 < ax1 and ax0 < ex1 and ey0 < ay1 and ay0 < ey1:
+        return None
+    return add
 
 
 def main():
@@ -101,15 +128,25 @@ def main():
     wait_for(lambda x: text_node(x, TITLE), "the fictional exam after saving")
     time.sleep(1)
 
-    adb("shell", "am", "force-stop", PKG)
-    launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=45)
-    if "Status: ok" not in launch.splitlines():
-        raise RuntimeError("Android did not restart the app")
+    restart()
     wait_for(lambda x: text_node(x, TITLE), "the saved exam after restarting the app")
-
-    with (output / "testcoldown-offline-exam.png").open("wb") as png:
-        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
+    screenshot(output / "testcoldown-offline-exam.png")
     print("Created a fictional exam offline and found it after a full app restart.")
+
+    # This setting is scoped to the disposable API 34 emulator, not a personal device.
+    adb("shell", "settings", "put", "system", "font_scale", "2.0")
+    if adb("shell", "settings", "get", "system", "font_scale").strip() != "2.0":
+        raise RuntimeError("The emulator did not accept the maximum text size")
+    restart()
+    add = wait_for(large_text_overview, "the saved exam and a usable Add action at maximum text size")
+    screenshot(output / "testcoldown-max-text.png")
+    tap(add)
+    wait_for(
+        lambda root: next((n for n in root.iter("node") if n.get("class") == "android.widget.EditText"), None),
+        "an editable field in the Add dialog at maximum text size",
+    )
+    screenshot(output / "testcoldown-max-text-editor.png")
+    print("Verified the same offline exam and opened the Add editor at Android 14's 200% text setting.")
 
 
 if __name__ == "__main__":
