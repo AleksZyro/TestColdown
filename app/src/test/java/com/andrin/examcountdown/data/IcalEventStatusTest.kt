@@ -44,6 +44,23 @@ class IcalEventStatusTest {
         assertEquals(listOf("Projektwoche"), result.events.map { it.title })
     }
 
+    @Test fun mixedCaseComponentDelimitersAreAcceptedAcrossAllImports() = runBlocking {
+        val calendar = calendar(
+            event("etP_math@centerboard.ch", "Mathematik Prüfung", "CONFIRMED", "Termin-Erinnerung"),
+            event("lesson-mixed@centerboard.ch", "mat_l24B_HeiCa", "CONFIRMED", "Prüfungserinnerung"),
+            event("etT_trip@centerboard.ch", "Projektwoche Basel", "TENTATIVE"),
+            event("etT_cancelled@centerboard.ch", "Sporttag", "CANCELLED")
+        ).replace("BEGIN:VEVENT", "begin:vevent")
+            .replace("END:VEVENT", "End:VEvent")
+            .replace("BEGIN:VALARM", "BeGiN:VaLaRm")
+            .replace("END:VALARM", "end:valarm")
+            .replace("SUMMARY:", "Summary:")
+
+        assertEquals(listOf("Mathematik Prüfung"), IcalImporter().importFromRaw(calendar).exams.map { it.title })
+        assertEquals(listOf("lesson:lesson-mixed@centerboard.ch"), TimetableIcalImporter().importFromRaw(calendar).lessons.map { it.id })
+        assertEquals(listOf("Projektwoche Basel"), SchoolEventIcalImporter().importFromRaw(calendar).events.map { it.title })
+    }
+
     private fun calendar(vararg entries: String): String =
         "BEGIN:VCALENDAR\nVERSION:2.0\n" + entries.joinToString("\n") + "\nEND:VCALENDAR"
 
