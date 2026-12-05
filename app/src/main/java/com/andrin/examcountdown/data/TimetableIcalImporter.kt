@@ -124,7 +124,14 @@ class TimetableIcalImporter {
         var endsAt: ParsedDateTime? = null
         var durationMillis: Long? = null
 
-        directIcalEventLines(lines).forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, end, duration ->
+            val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
+                ?: return@latestStandaloneIcalEventLines false
+            val endDate = end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }
+            val endMillis = endDate?.epochMillis
+                ?: duration?.let(::parseDuration)?.let { startDate.epochMillis + it }
+            (endMillis != null && endMillis > startDate.epochMillis)
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true

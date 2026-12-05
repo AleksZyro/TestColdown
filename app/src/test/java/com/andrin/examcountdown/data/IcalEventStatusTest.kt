@@ -128,6 +128,68 @@ END:VEVENT""")
         assertTrue(IcalImporter().importFromRaw(raw).exams.isEmpty())
     }
 
+    @Test fun aNewerExamRevisionWinsRegardlessOfOrderAndKeepsTheId() = runBlocking {
+        val old = event("etP_exam@centerboard.ch", "Mathematik Prüfung", "CONFIRMED")
+        val moved = event("etP_exam@centerboard.ch", "Mathematik Prüfung verschoben", "CONFIRMED")
+            .withRevision(3).replace("T090000", "T130000").replace("T100000", "T140000")
+        val expected = IcalImporter().importFromRaw(calendar(moved)).exams.single()
+
+        assertEquals(IcalImporter().importFromRaw(calendar(old)).exams.single().id, expected.id)
+        for (records in listOf(listOf(old, moved), listOf(moved, old))) {
+            val actual = IcalImporter().importFromRaw(calendar(*records.toTypedArray())).exams.single()
+            assertEquals(expected.title, actual.title)
+            assertEquals(expected.startsAtEpochMillis, actual.startsAtEpochMillis)
+        }
+    }
+
+    @Test fun cancellationWithANewerSequenceDoesNotResurrectAnEarlierComponent() = runBlocking {
+        val active = listOf(
+            event("etP_same@centerboard.ch", "Mathematik Prüfung", "CONFIRMED"),
+            event("lesson-same@centerboard.ch", "mat_l24B_HeiCa", "CONFIRMED"),
+            event("etT_same@centerboard.ch", "Projektwoche", "CONFIRMED")
+        )
+        // A cancellation need not reproduce the original title to supersede the older revision.
+        val cancellations = listOf("etP_same", "lesson-same", "etT_same").map { id ->
+            "BEGIN:VEVENT\nUID:$id@centerboard.ch\nSEQUENCE:4\nSTATUS:CANCELLED\nEND:VEVENT"
+        }
+        val raw = calendar(*(active + cancellations).toTypedArray())
+
+        assertTrue(IcalImporter().importFromRaw(raw).exams.isEmpty())
+        assertTrue(TimetableIcalImporter().importFromRaw(raw).lessons.isEmpty())
+        assertTrue(SchoolEventIcalImporter().importFromRaw(raw).events.isEmpty())
+    }
+
+    @Test fun anOlderCancellationDoesNotDeleteANewerRevision() = runBlocking {
+        val confirmed = event("etP_again@centerboard.ch", "Mathematik Prüfung", "CONFIRMED").withRevision(4)
+        val oldCancel = event("etP_again@centerboard.ch", "Mathematik Prüfung", "CANCELLED").withRevision(3)
+        val raw = calendar(oldCancel, confirmed)
+        assertEquals(1, IcalImporter().importFromRaw(raw).exams.size)
+    }
+
+    @Test fun recurrenceExceptionsAreNotTreatedAsRevisionsOfTheMaster() = runBlocking {
+        val master = event("etP_series@centerboard.ch", "Mathematik Prüfung", "CONFIRMED")
+            .replace("END:VEVENT", "RRULE:FREQ=WEEKLY;COUNT=3\nEND:VEVENT")
+        val exception = event("etP_series@centerboard.ch", "Mathematik Prüfung entfällt", "CANCELLED")
+            .withRevision(4)
+            .replace("END:VEVENT", "RECURRENCE-ID:${day}T090000\nEND:VEVENT")
+        val raw = calendar(master, exception)
+        assertEquals(1, IcalImporter().importFromRaw(raw).exams.size)
+    }
+
+    @Test fun malformedUpdatesKeepEarlierUsableComponents() = runBlocking {
+        val exam = event("etP_safe@centerboard.ch", "Mathematik Prüfung", "CONFIRMED")
+        val lesson = event("lesson-safe@centerboard.ch", "mat_l24B_HeiCa", "CONFIRMED")
+        val nextExam = exam.withRevision(2).replace("T090000", "T999999")
+        val nextLesson = lesson.withRevision(2).replace("T100000", "T999999")
+        val raw = calendar(exam, lesson, nextExam, nextLesson)
+
+        assertEquals(1, IcalImporter().importFromRaw(raw).exams.size)
+        assertEquals(1, TimetableIcalImporter().importFromRaw(raw).lessons.size)
+    }
+
+    private fun String.withRevision(sequence: Int): String =
+        replace("END:VEVENT", "SEQUENCE:$sequence\nEND:VEVENT")
+
     private fun calendar(vararg entries: String): String =
         "BEGIN:VCALENDAR\nVERSION:2.0\n" + entries.joinToString("\n") + "\nEND:VCALENDAR"
 

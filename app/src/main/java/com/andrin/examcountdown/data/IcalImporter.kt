@@ -126,7 +126,9 @@ class IcalImporter {
         var location: String? = null
         var startsAt: Long? = null
 
-        directIcalEventLines(lines).forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, _, _ ->
+            parseDateTime(start.value, start.params["TZID"]) != null
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
