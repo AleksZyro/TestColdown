@@ -67,10 +67,10 @@ object ExamReminderScheduler {
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag(examId))
     }
 
-    fun cancelDeletedExamReminders(context: Context, examId: String) {
+    fun clearStoredExamReminders(context: Context, examId: String) {
         cancelExamReminder(context, examId)
         // Keep deliberate snoozes through ordinary rescheduling, but cancel even
-        // legacy untagged snoozes when their exam is removed.
+        // legacy untagged snoozes when their exam or reminder is replaced.
         WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
         context.getSystemService(NotificationManager::class.java)?.cancel(examId.hashCode())
     }
@@ -146,14 +146,7 @@ object ExamReminderScheduler {
             )
         }
 
-        val leadTimes = buildList {
-            addAll(exam.reminderLeadTimesMinutes)
-            exam.reminderMinutesBefore?.let { add(it) }
-        }
-            .map { it.coerceAtLeast(0L) }
-            .filter { it > 0L }
-            .distinct()
-            .sorted()
+        val leadTimes = exam.normalizedReminderLeadTimes()
 
         leadTimes.forEach { minutes ->
             val triggerAt = exam.startsAtEpochMillis - minutes * 60_000L
