@@ -6,14 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import com.andrin.examcountdown.util.SchoolTime
-import com.andrin.examcountdown.worker.IcalSyncScheduler
 
 class ExamListWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == WidgetIntents.ACTION_REFRESH || intent.action == "com.andrin.examcountdown.widget.LIST_REFRESH") {
-            IcalSyncScheduler.syncNow(context.applicationContext)
+        if (!handleWidgetRefreshTap(
+                context, intent, ExamListWidgetProvider::class.java,
+                legacyAction = "com.andrin.examcountdown.widget.LIST_REFRESH",
+                render = Companion::updateWidgets
+            )
+        ) {
+            super.onReceive(context, intent)
         }
-        super.onReceive(context, intent)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
