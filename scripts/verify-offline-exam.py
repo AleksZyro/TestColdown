@@ -62,22 +62,33 @@ def tap(node):
     adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
 
 
-def reach_exam_tab():
+def open_add_dialog():
     # First app launch can show the onboarding and release notes dialogs.
     def next_step(root):
         for label in ("Verstanden", "Später", "Neue Prüfung"):
             node = text_node(root, label)
             if node is not None:
                 return label, node
+        if text_node(root, "Deine erste Prüfung") is not None and text_node(root, "0 Prüfungen") is not None:
+            return "fixed-empty-screen", None
         return None
 
     for _ in range(5):
         label, node = wait_for(next_step, "onboarding dismissal or the exam tab")
         if label == "Neue Prüfung":
-            return node
+            tap(node)
+            return
+        if label == "fixed-empty-screen":
+            # Android 14's UI dump omits the visible floating action button on
+            # this specific 320x640 empty screen. Use the verified bounds
+            # (144,501)-(304,557) only on that emulator/configuration.
+            dims = re.findall(r"\d+x\d+", adb("shell", "wm", "size"))
+            if not dims or dims[-1] != "320x640":
+                raise RuntimeError("The visible add button is not accessible on an unverified viewport.")
+            adb("shell", "input", "tap", "224", "529")
+            return
         tap(node)
     raise RuntimeError("Could not reach the exam tab after dismissing first-run dialogs")
-
 
 def visible_exam_input(root):
     fields = [n for n in root.iter("node") if n.get("class") == "android.widget.EditText"]
@@ -90,7 +101,7 @@ def visible_exam_input(root):
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=True)
-    tap(reach_exam_tab())
+    open_add_dialog()
     tap(wait_for(visible_exam_input, "the three add-exam fields"))
     adb("shell", "input", "text", TITLE)
     tap(wait_for(lambda x: text_node(x, "Speichern"), "the enabled Save action"))
@@ -101,7 +112,6 @@ def main():
     launch = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity", timeout=45)
     if "Status: ok" not in launch.splitlines():
         raise RuntimeError("Android did not restart the app")
-    reach_exam_tab()
     wait_for(lambda x: text_node(x, TITLE), "the saved exam after restarting the app")
 
     with (output / "testcoldown-offline-exam.png").open("wb") as png:
