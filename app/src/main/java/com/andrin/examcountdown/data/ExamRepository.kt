@@ -294,6 +294,9 @@ class ExamRepository(
         snapshotStore.replaceSyncedEvents(imported)
     }
 
+    suspend fun addStudySessions(examId: String, events: List<SchoolEvent>): Int =
+        snapshotStore.addStudySessions(examId, events)
+
     suspend fun addCustomEvents(events: List<SchoolEvent>) {
         snapshotStore.addCustomEvents(events)
     }

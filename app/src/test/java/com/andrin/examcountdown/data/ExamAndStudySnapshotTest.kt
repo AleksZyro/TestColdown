@@ -33,9 +33,10 @@ class ExamAndStudySnapshotTest {
 
         assertEquals(1, preferences.writes.size)
         assertTrue(preferences.writes.single()[stringPreferencesKey("exams_json")]!!.contains("new"))
-        assertTrue(preferences.writes.single()[stringPreferencesKey("events_json")]!!.contains("study-1"))
+        val scoped = scopeStudySessions(newExam.id, planned)
+        assertTrue(preferences.writes.single()[stringPreferencesKey("events_json")]!!.contains(scoped[1].id))
         assertEquals(listOf(existingExam, newExam), store.readSnapshot(preferences.data))
-        assertEquals(listOf(manualEvent, planned[1], planned[0]), store.readEventsSnapshot(preferences.data))
+        assertEquals(listOf(manualEvent, scoped[1], scoped[0]), store.readEventsSnapshot(preferences.data))
     }
 
     @Test
@@ -58,6 +59,24 @@ class ExamAndStudySnapshotTest {
         assertEquals(before, preferences.data.value)
         assertTrue(store.readSnapshot(preferences.data).isEmpty())
         assertEquals(listOf(initial), store.readEventsSnapshot(preferences.data))
+    }
+
+    @Test
+    fun repeatingAPreviouslySavedPlanDoesNotDuplicateOrOverwriteIt() = runBlocking {
+        val preferences = RecordingDataStore()
+        val store = ExamSnapshotStore(preferences, Json)
+        val exam = Exam(id = "exam-a", title = "Mathematik", startsAtEpochMillis = 100_000L)
+        val original = session("temporary-1", 40_000L)
+        store.addExam(exam, listOf(original))
+        val stored = store.readEventsSnapshot(preferences.data).single()
+        store.updateEvent(stored.copy(description = "Eigene Notiz"))
+
+        val repeat = original.copy(id = "temporary-2", title = "Neuer Titel")
+        assertEquals(0, store.addStudySessions(exam.id, listOf(repeat, repeat)))
+        assertEquals(listOf(stored.copy(description = "Eigene Notiz")), store.readEventsSnapshot(preferences.data))
+
+        assertEquals(1, store.addStudySessions("exam-b", listOf(repeat)))
+        assertEquals(2, store.readEventsSnapshot(preferences.data).size)
     }
 
     @Test

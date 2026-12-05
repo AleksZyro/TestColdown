@@ -578,12 +578,16 @@ fun ExamCountdownScreen(
                 studyPlanExamPresentation = null
             },
             onSaveSessions = { sessions, onSaved ->
-                viewModel.saveStudySessions(sessions) { saved ->
-                    onSaved(saved)
-                    if (saved) {
+                viewModel.saveStudySessions(activeStudyPlanExam.id, sessions) { added ->
+                    onSaved(added != null)
+                    if (added != null) {
                         scope.launch {
                             snackbarHostState.showSnackbar(
-                                if (sessions.size == 1) "1 Lern-Session erstellt." else "${sessions.size} Lern-Sessions erstellt."
+                                when (added) {
+                                    0 -> "Diese Lern-Sessions stehen schon im Kalender."
+                                    1 -> "1 Lern-Session erstellt."
+                                    else -> "$added Lern-Sessions erstellt."
+                                }
                             )
                         }
                     }
