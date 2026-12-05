@@ -98,3 +98,28 @@ jobs:
           name: ExamCountdown-debug-apk
           path: debug-package/
           if-no-files-found: error
+
+  smoke-debug-apk:
+    needs: build-debug-apk
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'ci/debug-apk-provenance' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out smoke script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the exact debug APK from this run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ExamCountdown-debug-apk
+          path: debug-package
+      - name: Prepare a disposable Android 14 emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager --install 'emulator' 'system-images;android-34;google_apis;x86_64'
+          printf 'no\n' | avdmanager create avd --force --name testcoldown-ci --package 'system-images;android-34;google_apis;x86_64'
+      - name: Install and start the verified APK
+        run: bash scripts/verify-debug-apk-emulator.sh debug-package
