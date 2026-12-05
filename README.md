@@ -39,7 +39,7 @@ Für neue Installationen ist die [**feste Beta 15**](https://github.com/Momik-jp
 3. APK öffnen. Falls Android danach fragt, für den verwendeten Browser die Installation erlauben.
 4. Das Zertifikat der veröffentlichten APK in den Versionsdaten prüfen. Ein direktes Update benötigt dasselbe Zertifikat. Falls das Zertifikat verschieden ist, die alte Test-App erst nach dem Export deinstallieren. **Eine Deinstallation löscht lokale Daten.** Danach installieren und die Sicherung importieren.
 
-> **Von Beta 14 auf Beta 15:** Die Testzertifikate sind verschieden. Exportiere zuerst unter `Optionen → Daten → Sicherung exportieren` eine Sicherung und bewahre sie auf. Erst danach Beta 14 deinstallieren, Beta 15 installieren und die Sicherung importieren.
+> **Von Beta 14 auf Beta 15:** Die Testzertifikate sind verschieden. Exportiere zuerst unter `Optionen → Daten → Sicherung exportieren` eine Sicherung und bewahre sie auf. Erst danach Beta 14 deinstallieren, Beta 15 installieren und die Sicherung importieren. Der persönliche iCal-Abolink ist auch in einer passwortgeschützten Sicherung nicht enthalten. Halte ihn vor der Deinstallation privat bereit oder rufe ihn erneut im Schulportal ab. Gib ihn nach der Neuinstallation unter `Optionen → Kalender → Kalender verbinden` wieder ein.
 
 Version `1.6.15-beta.15`, Code 38, Paket `com.andrin.examcountdown.preview`, Android 8+. Ein direktes Update benötigt dieselbe Paketkennung und dasselbe Zertifikat. Die Test-App ist unabhängig von der Produktions-App.
 

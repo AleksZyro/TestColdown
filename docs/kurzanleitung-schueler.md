@@ -23,6 +23,7 @@
 ## Backup
 - `Optionen → Daten → Sicherung exportieren` für Sicherung.
 - `Optionen → Daten → Sicherung importieren` für Wiederherstellung.
+- Persönliche iCal-Abolinks sind auch in passwortgeschützten Sicherungen nicht enthalten. Nach einer Neuinstallation den Link erneut unter `Optionen → Kalender → Kalender verbinden` eingeben. Teile ihn nicht öffentlich.
 
 ## Bei Problemen
 Siehe [Problembehebung](troubleshooting.md).
