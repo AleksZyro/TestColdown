@@ -36,7 +36,8 @@ data class SyncStatus(
 
 data class IcalSyncCacheHeaders(
     val etag: String? = null,
-    val lastModified: String? = null
+    val lastModified: String? = null,
+    val importedEvents: Boolean? = null
 )
 
 data class SyncDiagnostics(
