@@ -273,6 +273,10 @@ class UsabilityPolishUiTest {
             .performScrollTo().performTextReplacement("4,3332")
         compose.onNodeWithText("Benötigte Punkte für Zielnote: 66,67 / 100,00")
             .performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Maximum").performScrollTo().performTextReplacement("1’000")
+        compose.onNodeWithText("Benötigte Punkte für Zielnote: 666,64 / 1000,00")
+            .performScrollTo().assertIsDisplayed()
     }
 
     @Test fun targetClearlyDistinguishesImpossibleAndAlreadySecuredResults() {

@@ -10,6 +10,18 @@ class GradeNumberPolicyTest {
         assertEquals(5.25, parseGradeNumber("5.25")!!, 0.0)
     }
 
+    @Test fun acceptsSwissThousandsSeparatorsWithoutGuessingMalformedGroups() {
+        listOf("1'234.5", "1’234,5", "1 234,5", "1 234.5", "1 234.5").forEach {
+            assertEquals(1234.5, parseGradeNumber(it)!!, 0.0)
+        }
+        assertEquals(1_234_567.89, parseGradeNumber("1’234’567,89")!!, 0.0)
+        listOf("12'34", "1’00", "4 50", "1’234,5’0", "1,234.50").forEach {
+            assertNull(parseGradeNumber(it))
+        }
+        assertEquals(1.234, parseGradeNumber("1.234")!!, 0.0)
+        assertNull(parseSchoolGrade("1’000"))
+    }
+
     @Test fun rejectsInvalidAndNonFiniteNumbers() {
         listOf("", "fünf", "NaN", "Infinity", "-Infinity", "1e999").forEach {
             assertNull(parseGradeNumber(it))

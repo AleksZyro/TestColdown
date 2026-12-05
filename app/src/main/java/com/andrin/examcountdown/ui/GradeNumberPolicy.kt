@@ -3,9 +3,23 @@ package com.andrin.examcountdown.ui
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-/** Accept decimal commas as well as dots; non-finite values cannot be a grade or weight. */
-internal fun parseGradeNumber(raw: String): Double? =
-    raw.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+private const val SWISS_GROUP_SEPARATORS = " '’\u00A0\u202F"
+private val groupSeparator = Regex("[$SWISS_GROUP_SEPARATORS]")
+private val groupedGradeNumber = Regex(
+    """[+-]?[0-9]{1,3}(?:[$SWISS_GROUP_SEPARATORS][0-9]{3})+(?:[.,][0-9]+)?"""
+)
+
+/** Accept decimal commas and dots without treating them as thousands separators. */
+internal fun parseGradeNumber(raw: String): Double? {
+    val input = raw.trim()
+    val decimal = if (groupSeparator.containsMatchIn(input)) {
+        if (!groupedGradeNumber.matches(input)) return null
+        input.replace(groupSeparator, "")
+    } else {
+        input
+    }
+    return decimal.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+}
 
 internal fun parseSchoolGrade(raw: String): Double? =
     parseGradeNumber(raw)?.takeIf { it in 1.0..6.0 }
