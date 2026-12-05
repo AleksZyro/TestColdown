@@ -2,7 +2,9 @@ package com.andrin.examcountdown.widget
 
 import android.content.Context
 import com.andrin.examcountdown.data.ExamRepository
+import com.andrin.examcountdown.util.SchoolTime
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import java.util.Locale
 
 enum class WidgetItemKind {
@@ -86,8 +88,13 @@ internal fun selectWidgetItems(
 items: List<WidgetTimelineItem>, config: WidgetConfig, now: Long, limit: Int, nextOnly: Boolean = false
 ): List<WidgetTimelineItem> {
     if (limit <= 0) return emptyList()
-    val windowEnd = if (config.windowDays >= WIDGET_WINDOW_DAYS_ALL) Long.MAX_VALUE
-    else now + config.windowDays.coerceAtLeast(1) * 86_400_000L
+    val windowEnd = if (config.windowDays >= WIDGET_WINDOW_DAYS_ALL) {
+        Long.MAX_VALUE
+    } else {
+        Instant.ofEpochMilli(now).atZone(SchoolTime.schoolZone)
+            .plusDays(config.windowDays.coerceAtLeast(1).toLong())
+            .toInstant().toEpochMilli()
+    }
     val filtered = items.filter { item ->
         (config.mode == WidgetMode.AGENDA || item.kind == WidgetItemKind.EXAM) &&
             item.endsAtEpochMillis >= now && item.startsAtEpochMillis <= windowEnd &&
