@@ -1524,7 +1524,7 @@ private fun AppUnlockDialog(
 }
 
 @Composable
-internal fun PlanExamStudySessionsDialog(
+private fun PlanExamStudySessionsDialog(
     exam: Exam,
     presentation: ExamPresentation,
     onDismiss: () -> Unit,
@@ -1540,8 +1540,8 @@ internal fun PlanExamStudySessionsDialog(
     var studyWeekdayValuesRaw by rememberSaveable(storageKey) { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable(storageKey) { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable(storageKey) { mutableStateOf<String?>(null) }
-    var saving by remember(storageKey) { mutableStateOf(false) }
-    var studySaveFailed by rememberSaveable(storageKey) { mutableStateOf(false) }
+    val saveState = remember(storageKey) { StudyPlanSaveState() }
+    val saving = saveState.saving
 
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -1601,13 +1601,7 @@ internal fun PlanExamStudySessionsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (studySaveFailed) {
-                    Text(
-                        text = "Lern-Sessions nicht gespeichert. Versuche es erneut.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                StudyPlanSaveError(saveState.failed)
                 Text(
                     text = presentation.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1730,10 +1724,10 @@ internal fun PlanExamStudySessionsDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = !saving,
+            StudyPlanSaveButton(
+                saving = saving,
                 onClick = {
-                    if (saving) return@TextButton
+                    if (saveState.saving) return@StudyPlanSaveButton
                     val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                     val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
                     val targetSessions = studySessionCountRaw.toIntOrNull()
@@ -1749,19 +1743,19 @@ internal fun PlanExamStudySessionsDialog(
                     when {
                         startWeeksBefore == null || startWeeksBefore !in 1..26 -> {
                             studyValidationError = "Bitte 1 bis 26 Wochen wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         durationMinutes == null || durationMinutes !in 15..240 -> {
                             studyValidationError = "Bitte 15 bis 240 Minuten wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         targetSessions == null || targetSessions !in 1..400 -> {
                             studyValidationError = "Anzahl Sessions: bitte 1 bis 400."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         selectedWeekdays.isEmpty() -> {
                             studyValidationError = "Wähle mindestens einen Wochentag."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         else -> {
                             val sessions = buildExamStudySessions(
@@ -1778,25 +1772,18 @@ internal fun PlanExamStudySessionsDialog(
                             )
                             if (sessions.isEmpty()) {
                                 studyValidationError = "Keine Lern-Sessions vor der Prüfung möglich. Prüfe Tage/Uhrzeit."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             if (sessions.size < targetSessions) {
                                 studyValidationError = "Es passen nur ${sessions.size} von $targetSessions Sessions bis zur Prüfung."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             studyValidationError = null
-                            studySaveFailed = false
-                            saving = true
-                            onSaveSessions(sessions) { saved ->
-                                saving = false
-                                if (saved) onDismiss() else studySaveFailed = true
-                            }
+                            saveState.save(sessions, onSaveSessions, onDismiss)
                         }
                     }
                 }
-            ) {
-                Text(if (saving) "Wird gespeichert …" else "Erstellen")
-            }
+            )
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = onDismiss) {
