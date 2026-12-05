@@ -4,7 +4,9 @@ Plane Prüfungen und Erinnerungen, behalte deinen Stundenplan im Blick und berec
 
 **Android 8+ · separate Test-App · Beta 15**
 
-[**Beta 15 herunterladen**](https://testcoldown-work-30min.andrin875272.chatgpt.site/#installation) · [App-Ansichten](https://testcoldown-work-30min.andrin875272.chatgpt.site/#ansichten) · [Kurzanleitung](docs/kurzanleitung-schueler.md)
+[**Beta 15 APK herunterladen (23,7 MB)**](https://testcoldown-work-30min.andrin875272.chatgpt.site/releases/ExamCountdown-test-v1.6.15-beta.15.apk) · [App-Ansichten](https://testcoldown-work-30min.andrin875272.chatgpt.site/#ansichten) · [Kurzanleitung](docs/kurzanleitung-schueler.md)
+
+> **Schon eine ältere Testversion installiert?** [Sichere zuerst deine Daten](#installation-auf-android). Beim Wechsel von Beta 14 ist das Testzertifikat anders.
 
 ## Schnellstart ohne Schulkalender
 
@@ -32,9 +34,9 @@ Auf Android 13 oder neuer kannst du unter `Optionen → Kalender → Erinnerunge
 
 Für neue Installationen ist die [**feste Beta 15**](https://github.com/Momik-jpg/TestColdown/releases/tag/test-v1.6.15-beta.15) der richtige Einstieg. Die Einstellungen findest du in der unteren Leiste unter `Optionen`.
 
-1. [Download-Seite öffnen](https://testcoldown-work-30min.andrin875272.chatgpt.site).
-2. Bei vorhandener Test-App zuerst unter `Optionen → Daten` eine Sicherung exportieren und aufbewahren.
-3. `ExamCountdown-test-v1.6.15-beta.15.apk` herunterladen und öffnen. Falls Android danach fragt, für den verwendeten Browser die Installation erlauben.
+1. Bei vorhandener Test-App zuerst unter `Optionen → Daten` eine Sicherung exportieren und aufbewahren.
+2. Die [feste Beta-15-APK](https://testcoldown-work-30min.andrin875272.chatgpt.site/releases/ExamCountdown-test-v1.6.15-beta.15.apk) herunterladen. Alternativ: [Download-Seite](https://testcoldown-work-30min.andrin875272.chatgpt.site/#installation).
+3. APK öffnen. Falls Android danach fragt, für den verwendeten Browser die Installation erlauben.
 4. Das Zertifikat der veröffentlichten APK in den Versionsdaten prüfen. Ein direktes Update benötigt dasselbe Zertifikat. Falls das Zertifikat verschieden ist, die alte Test-App erst nach dem Export deinstallieren. **Eine Deinstallation löscht lokale Daten.** Danach installieren und die Sicherung importieren.
 
 > **Von Beta 14 auf Beta 15:** Die Testzertifikate sind verschieden. Exportiere zuerst unter `Optionen → Daten → Sicherung exportieren` eine Sicherung und bewahre sie auf. Erst danach Beta 14 deinstallieren, Beta 15 installieren und die Sicherung importieren.
