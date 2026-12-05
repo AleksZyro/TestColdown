@@ -72,3 +72,7 @@ internal fun filterExams(
 internal fun nextUpcomingExam(exams: List<Exam>, now: Long): Exam? =
     exams.filter { it.startsAtEpochMillis >= now }
         .minWithOrNull(compareBy<Exam> { it.startsAtEpochMillis }.thenBy { it.id })
+
+
+internal fun examSpotlightHeading(visibleExam: Exam, nextOverall: Exam?): String =
+    if (visibleExam.id == nextOverall?.id) "Nächste Prüfung" else "Nächste Prüfung im Filter"

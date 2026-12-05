@@ -531,6 +531,7 @@ internal fun NoExamResultsCard(
 
 @Composable
 internal fun NextExamHero(
+    sectionTitle: String,
     exam: Exam,
     presentation: ExamPresentation,
     now: Long,
@@ -559,11 +560,11 @@ internal fun NextExamHero(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Nächste Prüfung",
+                        text = sectionTitle,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.tertiary,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).semantics { heading() }
                     )
                     FilledTonalIconButton(
                         onClick = onDelete,
@@ -574,7 +575,7 @@ internal fun NextExamHero(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Prüfung löschen"
+                            contentDescription = "Prüfung «${presentation.title}» löschen"
                         )
                     }
                 }
@@ -801,7 +802,7 @@ internal fun ExamCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Schedule,
-                        contentDescription = "Lern-Sessions planen"
+                        contentDescription = "Lernzeit für «${presentation.title}» planen"
                     )
                 }
                 FilledTonalIconButton(
@@ -811,7 +812,10 @@ internal fun ExamCard(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) {
-                    Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Löschen")
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Prüfung «${presentation.title}» löschen"
+                    )
                 }
             }
 

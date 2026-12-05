@@ -119,6 +119,7 @@ fun ExamsTabContent(
         filterExams(exams, searchDetails, filters, now)
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
+    val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
     val listExams = remember(filteredExams, nextExam) {
         val heroId = nextExam?.id ?: return@remember filteredExams
         filteredExams.filterNot { it.id == heroId }
@@ -239,6 +240,7 @@ fun ExamsTabContent(
         nextExam?.let { exam ->
             item("next-exam-${exam.id}") {
                 NextExamHero(
+                    sectionTitle = examSpotlightHeading(exam, nextOverall),
                     exam = exam,
                     presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
                     now = now,

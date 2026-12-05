@@ -20,6 +20,23 @@ class ExamFilterPolicyTest {
         }
     }
 
+    @Test fun spotlightDistinguishesTheNextExamInAFilteredListFromTheOverallNextExam() {
+        val exams = listOf(far, past, near)
+        val overall = nextUpcomingExam(exams, now)
+        val filtered = filterExams(exams, emptyMap(), ExamFilters(subject = "Mathematik"), now)
+        assertEquals(far, nextUpcomingExam(filtered, now))
+        assertEquals("Nächste Prüfung im Filter", examSpotlightHeading(filtered.single(), overall))
+        assertEquals("Nächste Prüfung", examSpotlightHeading(near, overall))
+    }
+
+    @Test fun sortingAloneDoesNotChangeTheOverallSpotlightHeading() {
+        val exams = listOf(far, near)
+        val overall = nextUpcomingExam(exams, now)
+        val sorted = filterExams(exams, emptyMap(), ExamFilters(sort = ExamSortMode.TITLE_AZ), now)
+        assertEquals(far, sorted.first())
+        assertEquals("Nächste Prüfung", examSpotlightHeading(nextUpcomingExam(sorted, now)!!, overall))
+    }
+
     @Test fun pastExamsAreNeverLabelledAsNext() {
         assertNull(nextUpcomingExam(listOf(past), now))
         assertEquals(near, nextUpcomingExam(listOf(near), near.startsAtEpochMillis))
