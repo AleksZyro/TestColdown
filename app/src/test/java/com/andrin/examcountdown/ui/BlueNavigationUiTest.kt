@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOn
@@ -54,6 +55,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
 
 /** Native component checks with synthetic data; no external service or dialog-save claims. */
 @RunWith(RobolectricTestRunner::class)
@@ -170,6 +172,40 @@ class BlueNavigationUiTest {
         compose.onNodeWithText("2 Einträge").assertIsDisplayed()
         compose.onNodeWithText("Liste").assertIsSelected()
         compose.onNodeWithText("Event-Import aktivieren").assertDoesNotExist()
+    }
+
+    @Test fun agendaShowsTheSecondDayOfAnAllDayEventButNotItsExclusiveEnd() {
+        val zone = SchoolTime.schoolZone
+        val start = LocalDate.now(zone).plusMonths(1).withDayOfMonth(4)
+        val exclusiveEnd = start.plusDays(2)
+        fun localMidnight(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        compose.setContent {
+            renderedView = LocalView.current
+            ExamCountdownTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    EventsTimelineContent(
+                        exams = emptyList(), lessons = emptyList(),
+                        events = listOf(SchoolEvent("synthetic-trip", "Fiktives Klassenlager",
+                            startsAtEpochMillis = localMidnight(start),
+                            endsAtEpochMillis = localMidnight(exclusiveEnd), isAllDay = true)),
+                        hasIcalUrl = true, importEventsEnabled = true,
+                        onOpenIcalImport = {}, onEnableEventsImportAndSync = {},
+                        onAddCustomEvents = {}, onDeleteCustomEvent = {}, onUpdateCustomEvent = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Kalender").performClick()
+        compose.onNodeWithContentDescription("Nächster Monat").performScrollTo().performClick()
+        val secondDay = compose.onNode(hasText("5") and hasClickAction())
+        secondDay.performScrollTo().assert(hasText("1"))
+        screenshot("agenda-multiday-month")
+        secondDay.performClick()
+        compose.onNodeWithText("Fiktives Klassenlager").performScrollTo().assertIsDisplayed()
+        screenshot("agenda-multiday-day")
+        compose.onNodeWithContentDescription("Nächster Tag").performScrollTo().performClick()
+        compose.onNodeWithText("Keine Einträge").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fiktives Klassenlager").assertDoesNotExist()
     }
 
     @Test fun settingsOverviewAndWholeToggleRowAreAccessible() {

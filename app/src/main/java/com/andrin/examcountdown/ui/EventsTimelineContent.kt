@@ -543,11 +543,20 @@ private fun AgendaMonthContent(
         }
     }
 
-    val itemsByDate = remember(items, schoolZone) {
-        items.groupBy { item ->
-            Instant.ofEpochMilli(item.startsAtEpochMillis)
-                .atZone(schoolZone)
-                .toLocalDate()
+    val itemsByDate = remember(items, schoolZone, month) {
+        val firstVisibleDay = month.atDay(1)
+        val lastVisibleDay = month.atEndOfMonth()
+        buildMap<LocalDate, MutableList<CalendarTimelineItem>> {
+            items.forEach { item ->
+                val dates = agendaLocalDays(item.startsAtEpochMillis, item.endsAtEpochMillis, item.isAllDay, schoolZone)
+                var day = maxOf(dates.start, firstVisibleDay)
+                val lastDay = minOf(dates.endInclusive, lastVisibleDay)
+                while (day <= lastDay) {
+                    getOrPut(day) { mutableListOf() }.add(item)
+                    if (day == lastDay) break
+                    day = day.plusDays(1)
+                }
+            }
         }
     }
     val dayTimeBounds = remember(itemsByDate) {
@@ -941,9 +950,7 @@ private fun AgendaDayTimelineContent(
 ) {
     val dayItems = remember(items, date, schoolZone) {
         items.filter { item ->
-            Instant.ofEpochMilli(item.startsAtEpochMillis)
-                .atZone(schoolZone)
-                .toLocalDate() == date
+            date in agendaLocalDays(item.startsAtEpochMillis, item.endsAtEpochMillis, item.isAllDay, schoolZone)
         }.sortedBy { it.startsAtEpochMillis }
     }
     val timedItems = remember(dayItems) { dayItems.filter { !it.isAllDay } }
@@ -1556,9 +1563,7 @@ internal fun formatAgendaTimeLabel(
     isAllDay: Boolean,
     schoolZone: ZoneId
 ): String {
-    if (isAllDay) return formatAllDayLabel(
-        startsAtMillis, endsAtMillis ?: (startsAtMillis + 86_400_000L), schoolZone
-    )
+    if (isAllDay) return formatAllDayLabel(agendaLocalDays(startsAtMillis, endsAtMillis, true, schoolZone))
     val start = Instant.ofEpochMilli(startsAtMillis).atZone(schoolZone)
     val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY)
@@ -1654,10 +1659,24 @@ private fun eventTypeColor(type: SchoolEventType?): Color {
     }
 }
 
-private fun formatAllDayLabel(startsAtMillis: Long, endsAtMillis: Long, zoneId: ZoneId): String {
+internal fun agendaLocalDays(
+    startsAtMillis: Long,
+    endsAtMillis: Long?,
+    isAllDay: Boolean,
+    zoneId: ZoneId
+): ClosedRange<LocalDate> {
     val startDate = Instant.ofEpochMilli(startsAtMillis).atZone(zoneId).toLocalDate()
-    val endDateExclusive = Instant.ofEpochMilli(endsAtMillis).atZone(zoneId).toLocalDate()
-    val endDateInclusive = if (endDateExclusive > startDate) endDateExclusive.minusDays(1) else startDate
+    // Date-only events cover every local day in [start, end). A start without a
+    // valid end, and a timed item, stay on their original start date.
+    val endDateInclusive = if (isAllDay && endsAtMillis != null && endsAtMillis > startsAtMillis) {
+        Instant.ofEpochMilli(endsAtMillis).minusNanos(1).atZone(zoneId).toLocalDate()
+    } else startDate
+    return startDate..endDateInclusive
+}
+
+private fun formatAllDayLabel(days: ClosedRange<LocalDate>): String {
+    val startDate = days.start
+    val endDateInclusive = days.endInclusive
     val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
     return if (startDate == endDateInclusive) {
         "${startDate.format(dateFormatter)} · Ganztägig"

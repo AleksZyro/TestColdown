@@ -2,12 +2,27 @@ package com.andrin.examcountdown.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 class AgendaTimeLabelTest {
     private val zone = ZoneId.of("Europe/Zurich")
     private fun millis(time: String) = LocalDateTime.parse(time).atZone(zone).toInstant().toEpochMilli()
+
+    @Test fun allDayMembershipUsesLocalDatesAndExcludesTheFollowingMidnight() {
+        val dates = agendaLocalDays(millis("2026-10-24T00:00"), millis("2026-10-26T00:00"), true, zone)
+        assertEquals(LocalDate.parse("2026-10-24")..LocalDate.parse("2026-10-25"), dates)
+        val shortClockDay = agendaLocalDays(millis("2026-03-29T00:00"), null, true, zone)
+        assertEquals(LocalDate.parse("2026-03-29")..LocalDate.parse("2026-03-29"), shortClockDay)
+    }
+
+    @Test fun monthsCanShareOneAllDayEventWithoutMovingTimedEntries() {
+        val spansMonths = agendaLocalDays(millis("2026-09-30T00:00"), millis("2026-10-02T00:00"), true, zone)
+        assertEquals(LocalDate.parse("2026-09-30")..LocalDate.parse("2026-10-01"), spansMonths)
+        val timed = agendaLocalDays(millis("2026-09-30T23:30"), millis("2026-10-01T00:45"), false, zone)
+        assertEquals(LocalDate.parse("2026-09-30")..LocalDate.parse("2026-09-30"), timed)
+    }
 
     @Test fun sameDayRangeShowsTheStartTimeOnlyOnce() {
         assertEquals("03.10. · 08:00 – 09:00", formatAgendaTimeLabel(
