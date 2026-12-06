@@ -556,9 +556,9 @@ private fun ResultPill(average: Double?, invalidRows: Boolean, passed: Boolean) 
             Text(when {
                 invalidRows -> "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen."
                 average == null -> "Füge eine gültige Note und ein Gewicht hinzu."
-                passed -> "Bestanden · ab Note 4.0"
+                passed -> "Schnitt mindestens 4,0"
                 averageText == "4,00" -> "Gerundet 4,00 · ungerundet unter 4,0"
-                else -> "Nicht bestanden · unter Note 4.0"
+                else -> "Schnitt unter 4,0"
             }, style = MaterialTheme.typography.bodySmall, color = foreground)
         }
     }

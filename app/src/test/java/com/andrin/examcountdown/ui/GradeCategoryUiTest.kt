@@ -35,15 +35,23 @@ class GradeCategoryUiTest {
         compose.onAllNodesWithText("Tests:", substring = true, ignoreCase = true).assertCountEquals(1)
     }
 
-    @Test fun exactWeightedPassingBoundaryDoesNotBecomeAFailingGrade() {
+    @Test fun exactWeightedBoundaryShowsTheAverageThresholdNotAPassingVerdict() {
         compose.setContent { ExamCountdownTheme { GradeCalculatorScreen() } }
         compose.onAllNodesWithText("Note")[0].performScrollTo().performTextReplacement("1")
         compose.onAllNodesWithText("Note")[1].performScrollTo().performTextReplacement("4,1")
         compose.onAllNodesWithText("Gewicht")[1].performScrollTo().performTextReplacement("30")
-        compose.onNodeWithText("Bestanden · ab Note 4.0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Schnitt mindestens 4,0").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Bestanden", substring = true, ignoreCase = true).assertCountEquals(0)
     }
 
-    @Test fun roundedAverageJustBelowPassingExplainsTheDifference() {
+    @Test fun belowThresholdShowsTheAverageWithoutADeclarationOfFailure() {
+        compose.setContent { ExamCountdownTheme { GradeCalculatorScreen() } }
+        compose.onAllNodesWithText("Note")[0].performScrollTo().performTextReplacement("3,5")
+        compose.onNodeWithText("Schnitt unter 4,0").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Bestanden", substring = true, ignoreCase = true).assertCountEquals(0)
+    }
+
+    @Test fun roundedAverageJustBelowTheThresholdExplainsTheDifference() {
         compose.setContent { ExamCountdownTheme { GradeCalculatorScreen() } }
         compose.onAllNodesWithText("Note")[0].performScrollTo().performTextReplacement("3,999")
         compose.onNodeWithText("Gerundet 4,00 · ungerundet unter 4,0").performScrollTo().assertIsDisplayed()
