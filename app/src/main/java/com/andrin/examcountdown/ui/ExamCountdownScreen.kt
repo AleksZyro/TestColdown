@@ -1886,16 +1886,19 @@ private fun AddExamDialog(
         AppTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Titel / Prüfung") },
+            label = { Text(if (titleFirst) "Titel der neuen Prüfung" else "Titel / Prüfung") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
     }
+    val dialogHeading: @Composable () -> Unit = { Text("Neue Prüfung") }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
         properties = DialogProperties(usePlatformDefaultWidth = !landscape),
-        title = { Text("Neue Prüfung") },
+        // The compact view names the action on its first field instead of taking another row.
+        // Its layout does not depend on keyboard visibility or stale window insets.
+        title = if (titleFirst) null else dialogHeading,
         text = {
             Column(
                 modifier = Modifier
