@@ -15,16 +15,12 @@ class ExamReminderActionReceiver : BroadcastReceiver() {
         }
 
         val examId = intent.getStringExtra(ExamReminderWorker.KEY_EXAM_ID) ?: return
-        val title = intent.getStringExtra(ExamReminderWorker.KEY_TITLE) ?: return
-        val location = intent.getStringExtra(ExamReminderWorker.KEY_LOCATION)
         val startsAt = intent.getLongExtra(ExamReminderWorker.KEY_STARTS_AT, -1L)
         if (startsAt <= 0L) return
 
         ExamReminderScheduler.scheduleSnoozeReminder(
             context = context.applicationContext,
             examId = examId,
-            title = title,
-            location = location,
             startsAtMillis = startsAt,
             delayMinutes = delayMinutes
         )

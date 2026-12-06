@@ -40,10 +40,9 @@ object ExamReminderScheduler {
         triggers.forEachIndexed { index, trigger ->
             if (trigger.triggerAtMillis <= now) return@forEachIndexed
 
+            // The worker reads the current title and room from storage.
             val inputData = Data.Builder()
                 .putString(ExamReminderWorker.KEY_EXAM_ID, exam.id)
-                .putString(ExamReminderWorker.KEY_TITLE, exam.title)
-                .putString(ExamReminderWorker.KEY_LOCATION, exam.location)
                 .putLong(ExamReminderWorker.KEY_STARTS_AT, exam.startsAtEpochMillis)
                 .putString(ExamReminderWorker.KEY_REMINDER_LABEL, trigger.label)
                 .build()
@@ -92,8 +91,6 @@ object ExamReminderScheduler {
     fun scheduleSnoozeReminder(
         context: Context,
         examId: String,
-        title: String,
-        location: String?,
         startsAtMillis: Long,
         delayMinutes: Long = 10L
     ) {
@@ -103,8 +100,6 @@ object ExamReminderScheduler {
 
         val inputData = Data.Builder()
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
-            .putString(ExamReminderWorker.KEY_TITLE, title)
-            .putString(ExamReminderWorker.KEY_LOCATION, location)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
             .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Erneut in ${delay} Min")
             .build()

@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import com.andrin.examcountdown.worker.ExamReminderWorker
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
@@ -49,7 +50,10 @@ class ExamNotificationIdentityTest {
         }.notification.actions.first().actionIntent
 
         assertNotEquals(firstAction, secondAction)
-        assertEquals(first, shadowOf(firstAction).savedIntent.getStringExtra(ExamReminderWorker.KEY_EXAM_ID))
+        val firstIntent = shadowOf(firstAction).savedIntent
+        assertEquals(first, firstIntent.getStringExtra(ExamReminderWorker.KEY_EXAM_ID))
+        assertFalse(firstIntent.hasExtra("title"))
+        assertFalse(firstIntent.hasExtra("location"))
         assertEquals(second, shadowOf(secondAction).savedIntent.getStringExtra(ExamReminderWorker.KEY_EXAM_ID))
     }
 

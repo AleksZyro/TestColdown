@@ -53,8 +53,6 @@ class ExamReminderWorker(
 
     companion object {
         const val KEY_EXAM_ID = "exam_id"
-        const val KEY_TITLE = "title"
-        const val KEY_LOCATION = "location"
         const val KEY_STARTS_AT = "starts_at"
         const val KEY_REMINDER_LABEL = "reminder_label"
 
@@ -123,8 +121,6 @@ class ExamReminderWorker(
                     createSnoozePendingIntent(
                         context = context,
                         examId = examId,
-                        title = title,
-                        location = location,
                         startsAtMillis = startsAtMillis,
                         action = ExamReminderActionReceiver.ACTION_SNOOZE_10_MIN
                     )
@@ -137,8 +133,6 @@ class ExamReminderWorker(
                     createSnoozePendingIntent(
                         context = context,
                         examId = examId,
-                        title = title,
-                        location = location,
                         startsAtMillis = startsAtMillis,
                         action = ExamReminderActionReceiver.ACTION_SNOOZE_30_MIN
                     )
@@ -151,8 +145,6 @@ class ExamReminderWorker(
         private fun createSnoozePendingIntent(
             context: Context,
             examId: String,
-            title: String,
-            location: String?,
             startsAtMillis: Long,
             action: String
         ): PendingIntent {
@@ -165,8 +157,6 @@ class ExamReminderWorker(
                     .appendPath(examId)
                     .build()
                 putExtra(KEY_EXAM_ID, examId)
-                putExtra(KEY_TITLE, title)
-                putExtra(KEY_LOCATION, location)
                 putExtra(KEY_STARTS_AT, startsAtMillis)
             }
             return PendingIntent.getBroadcast(
