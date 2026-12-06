@@ -155,6 +155,36 @@ class StudyWorldUiTest {
         compose.onNodeWithContentDescription("Filter 7 Tage entfernen").assertIsDisplayed()
     }
 
+    @Test fun activeSubjectStaysUntilExplicitlyClearedAfterTheLastMatchingExamDisappears() {
+        val biology = exam.copy(id = "bio", title = "Zellteilung", subject = "Biologie",
+            startsAtEpochMillis = exam.startsAtEpochMillis + 86_400_000L)
+        val currentExams = mutableStateOf(listOf(exam, biology))
+        compose.setContent {
+            ExamCountdownTheme {
+                ExamsTabContent(ExamsTabUiState(exams = currentExams.value, showSetupGuideCard = false)) {}
+            }
+        }
+
+        compose.onNodeWithText("Filter").performClick()
+        compose.onAllNodesWithText("Biologie").onFirst().performClick()
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+
+        compose.runOnIdle { currentExams.value = listOf(exam) }
+
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+        compose.onNodeWithText("0 Prüfungen").assertIsDisplayed()
+        compose.onNodeWithText(exam.title).assertDoesNotExist()
+
+        compose.runOnIdle { currentExams.value = listOf(exam, biology) }
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+        compose.onNodeWithText(biology.title).assertIsDisplayed()
+        compose.onNodeWithText(exam.title).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").performClick()
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertDoesNotExist()
+        compose.onNodeWithText(exam.title).assertIsDisplayed()
+    }
+
     @Test fun theFocusAndRemainingExamsCanBeReadTogether() {
         show(dark = true, exams = listOf(
             exam.copy(startsAtEpochMillis = exam.startsAtEpochMillis + 18_000_000L),

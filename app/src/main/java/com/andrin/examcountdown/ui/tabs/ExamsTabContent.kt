@@ -111,12 +111,7 @@ internal fun ExamsTabContent(
             .sortedBy { it.lowercase() }
         listOf(SUBJECT_FILTER_ALL) + subjects
     }
-    LaunchedEffect(subjectOptions) {
-        if (filters.subject !in subjectOptions) {
-            filters = filters.copy(subject = SUBJECT_FILTER_ALL)
-        }
-    }
-
+    // Keep an explicit subject filter even when there are temporarily no matching exams.
     val searchDetails = remember(examPresentations) {
         examPresentations.mapValues { (_, info) -> ExamSearchDetails(info.title, info.subject) }
     }
