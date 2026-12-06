@@ -99,7 +99,9 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     val invalidRows = rows.any { row ->
         row.grade.isNotBlank() && (parseSchoolGrade(row.grade) == null || parsePositiveGradeNumber(row.weight) == null)
     }
-    val average = if (invalidRows) null else weightedGradeAverage(parsedRows.map { it.first to it.second })
+    val weightedRows = parsedRows.map { it.first to it.second }
+    val average = if (invalidRows) null else weightedGradeAverage(weightedRows)
+    val meetsPassingThreshold = average != null && weightedGradeMeetsThreshold(weightedRows, 4.0)
     val categoryAverages = gradeCategoryAverages(parsedRows)
 
     val targetAverage = parseSchoolGrade(targetAverageText)
@@ -110,7 +112,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         nextWeight > 0.0 &&
         average != null
     ) {
-        minimumNextGrade(parsedRows.map { it.first to it.second }, targetAverage, nextWeight)
+        minimumNextGrade(weightedRows, targetAverage, nextWeight)
     } else {
         null
     }
@@ -216,7 +218,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     }
                 }
 
-                ResultPill(average = average, invalidRows = invalidRows)
+                ResultPill(average = average, invalidRows = invalidRows, passed = meetsPassingThreshold)
 
                 if (!invalidRows && categoryAverages.isNotEmpty()) {
                     Text(
@@ -530,9 +532,9 @@ private fun GradeRowEditor(
 }
 
 @Composable
-private fun ResultPill(average: Double?, invalidRows: Boolean) {
+private fun ResultPill(average: Double?, invalidRows: Boolean, passed: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val passed = average != null && average >= 4.0
+    val averageText = average?.let(::formatNumber) ?: "–"
     val background = when {
         invalidRows -> scheme.errorContainer
         average == null -> scheme.surfaceVariant
@@ -548,13 +550,14 @@ private fun ResultPill(average: Double?, invalidRows: Boolean) {
     Surface(Modifier.fillMaxWidth(), color = background, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Dein Durchschnitt", style = MaterialTheme.typography.labelLarge, color = foreground)
-            Text(average?.let { formatNumber(it) } ?: "–",
+            Text(averageText,
                 style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 color = foreground)
             Text(when {
                 invalidRows -> "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen."
                 average == null -> "Füge eine gültige Note und ein Gewicht hinzu."
                 passed -> "Bestanden · ab Note 4.0"
+                averageText == "4,00" -> "Gerundet 4,00 · ungerundet unter 4,0"
                 else -> "Nicht bestanden · unter Note 4.0"
             }, style = MaterialTheme.typography.bodySmall, color = foreground)
         }

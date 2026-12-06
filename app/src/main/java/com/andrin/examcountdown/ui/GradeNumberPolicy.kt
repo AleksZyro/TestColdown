@@ -41,6 +41,14 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     return values.sumOf { it.first * (it.second / scale) } / weight
 }
 
+/** Compare the exact decimal distance from the target without dividing. */
+internal fun weightedGradeMeetsThreshold(values: List<Pair<Double, Double>>, threshold: Double): Boolean {
+    val target = BigDecimal.valueOf(threshold)
+    return values.isNotEmpty() && values.fold(BigDecimal.ZERO) { total, (grade, weight) ->
+        total.add(BigDecimal.valueOf(grade).subtract(target).multiply(BigDecimal.valueOf(weight)))
+    }.signum() >= 0
+}
+
 private fun normalizedGradeCategory(raw: String): String =
     Normalizer.normalize(raw, Normalizer.Form.NFC).replace(categorySpaces, " ").trim().ifBlank { "Allgemein" }
 

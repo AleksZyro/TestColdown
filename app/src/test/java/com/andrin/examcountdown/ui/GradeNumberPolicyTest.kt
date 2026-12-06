@@ -2,6 +2,8 @@ package com.andrin.examcountdown.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class GradeNumberPolicyTest {
@@ -51,6 +53,14 @@ class GradeNumberPolicyTest {
         assertEquals(4.0, weightedGradeAverage(listOf(2.0 to 1e308, 6.0 to 1e308))!!, 0.0)
         assertEquals(5.0, weightedGradeAverage(listOf(2.0 to 1.0, 6.0 to 3.0))!!, 1e-12)
         assertNull(weightedGradeAverage(emptyList()))
+    }
+
+    @Test fun passingThresholdUsesDecimalWeightsRatherThanTheRoundedAverage() {
+        assertTrue(weightedGradeMeetsThreshold(listOf(1.0 to 1.0, 4.1 to 30.0), 4.0))
+        assertFalse(weightedGradeMeetsThreshold(listOf(3.999 to 1.0), 4.0))
+        assertFalse(weightedGradeMeetsThreshold(listOf(4.0 to 1e308, 3.0 to 1e-308), 4.0))
+        assertTrue(weightedGradeMeetsThreshold(listOf(4.0 to 1e308, 5.0 to 1e-308), 4.0))
+        assertFalse(weightedGradeMeetsThreshold(emptyList(), 4.0))
     }
 
     @Test fun sortingKeepsDistinctUnicodeCategories() {
