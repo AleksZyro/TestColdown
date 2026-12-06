@@ -2,6 +2,7 @@ package com.andrin.examcountdown.ui.tabs
 
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.util.SchoolTime
+import java.text.Collator
 import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
@@ -84,13 +85,26 @@ internal fun filterExams(
     return when (filters.sort) {
         ExamSortMode.NEXT_FIRST -> result.sortedBy { it.startsAtEpochMillis }
         ExamSortMode.LATEST_FIRST -> result.sortedByDescending { it.startsAtEpochMillis }
-        ExamSortMode.SUBJECT_AZ -> result.sortedWith(compareBy(
-            { subject(it).lowercase(Locale.ROOT) }, { title(it) }, { it.startsAtEpochMillis }
-        ))
-        ExamSortMode.TITLE_AZ -> result.sortedWith(compareBy(
-            { title(it) }, { subject(it).lowercase(Locale.ROOT) }, { it.startsAtEpochMillis }
-        ))
+        ExamSortMode.SUBJECT_AZ -> sortBySchoolLabel(result, ::subject, ::title)
+        ExamSortMode.TITLE_AZ -> sortBySchoolLabel(result, ::title, ::subject)
     }
+}
+
+private fun sortBySchoolLabel(
+    exams: List<Exam>,
+    primary: (Exam) -> String,
+    secondary: (Exam) -> String
+): List<Exam> {
+    // Keep school ordering stable even if the device uses another language.
+    val labels = Collator.getInstance(Locale.forLanguageTag("de-CH")).apply {
+        strength = Collator.PRIMARY
+    }
+    return exams.sortedWith(
+        compareBy<Exam, String>(labels, primary)
+            .then(compareBy<Exam, String>(labels, secondary))
+            .thenBy { it.startsAtEpochMillis }
+            .thenBy { it.id }
+    )
 }
 
 /** Reveal the saved exam without removing filters it already satisfies. */

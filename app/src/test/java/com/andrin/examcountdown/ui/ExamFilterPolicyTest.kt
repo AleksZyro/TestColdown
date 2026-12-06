@@ -38,6 +38,26 @@ class ExamFilterPolicyTest {
         assertEquals("Nächste Prüfung", examSpotlightHeading(nextUpcomingExam(sorted, now)!!, overall))
     }
 
+    @Test fun bothAlphabeticalSortsUseSwissOrderingForVisibleLabels() {
+        val labels = listOf("Ägypten", "Englisch", "Ökonomie", "Physik", "Zürich")
+        val expected = labels.mapIndexed { index, label ->
+            near.copy(id = "fixture-$index", title = label, subject = label)
+        }
+        val sourceOrder = expected.reversed()
+        for (order in listOf(ExamSortMode.SUBJECT_AZ, ExamSortMode.TITLE_AZ)) {
+            assertEquals(expected, filterExams(sourceOrder, emptyMap(), ExamFilters(sort = order), now))
+        }
+    }
+
+    @Test fun alphabeticalTiesAtTheSameTimeDoNotJumpWhenTheSourceOrderChanges() {
+        val a = near.copy(id = "a")
+        val z = near.copy(id = "z")
+        for (order in listOf(ExamSortMode.SUBJECT_AZ, ExamSortMode.TITLE_AZ)) {
+            val filter = ExamFilters(sort = order)
+            assertEquals(listOf(a, z), filterExams(listOf(z, a), emptyMap(), filter, now))
+        }
+    }
+
     @Test fun schoolTimeWindowDoesNotChangeWhenThePhoneUsesUtc() {
         val original = TimeZone.getDefault()
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
