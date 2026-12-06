@@ -1,6 +1,5 @@
 package com.andrin.examcountdown.reminder
 
-import android.app.NotificationManager
 import android.content.Context
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -72,7 +71,7 @@ object ExamReminderScheduler {
         // Keep deliberate snoozes through ordinary rescheduling, but cancel even
         // legacy untagged snoozes when their exam or reminder is replaced.
         WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
-        context.getSystemService(NotificationManager::class.java)?.cancel(examId.hashCode())
+        ExamNotificationManager.dismissReminder(context, examId)
     }
 
     fun syncFromStoredExams(context: Context) {

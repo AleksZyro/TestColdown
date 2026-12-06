@@ -1,11 +1,11 @@
 package com.andrin.examcountdown.worker
 
 import android.Manifest
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -126,8 +126,7 @@ class ExamReminderWorker(
                         title = title,
                         location = location,
                         startsAtMillis = startsAtMillis,
-                        action = ExamReminderActionReceiver.ACTION_SNOOZE_10_MIN,
-                        requestCodeSeed = "${examId}-snooze10".hashCode()
+                        action = ExamReminderActionReceiver.ACTION_SNOOZE_10_MIN
                     )
                 )
             }
@@ -141,14 +140,12 @@ class ExamReminderWorker(
                         title = title,
                         location = location,
                         startsAtMillis = startsAtMillis,
-                        action = ExamReminderActionReceiver.ACTION_SNOOZE_30_MIN,
-                        requestCodeSeed = "${examId}-snooze30".hashCode()
+                        action = ExamReminderActionReceiver.ACTION_SNOOZE_30_MIN
                     )
                 )
             }
 
-            val manager = context.getSystemService(NotificationManager::class.java)
-            manager.notify(examId.hashCode(), notification.build())
+            ExamNotificationManager.postReminder(context, examId, notification.build())
         }
 
         private fun createSnoozePendingIntent(
@@ -157,11 +154,16 @@ class ExamReminderWorker(
             title: String,
             location: String?,
             startsAtMillis: Long,
-            action: String,
-            requestCodeSeed: Int
+            action: String
         ): PendingIntent {
             val snoozeIntent = Intent(context, ExamReminderActionReceiver::class.java).apply {
                 this.action = action
+                // Intent extras do not distinguish PendingIntent identities.
+                data = Uri.Builder()
+                    .scheme("testcoldown")
+                    .authority("exam-reminder")
+                    .appendPath(examId)
+                    .build()
                 putExtra(KEY_EXAM_ID, examId)
                 putExtra(KEY_TITLE, title)
                 putExtra(KEY_LOCATION, location)
@@ -169,7 +171,7 @@ class ExamReminderWorker(
             }
             return PendingIntent.getBroadcast(
                 context,
-                requestCodeSeed,
+                0,
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
