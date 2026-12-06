@@ -23,25 +23,47 @@ internal data class ChangelogVersion(
     val highlights: List<String>
 )
 
+private val beta15Changelog = ChangelogVersion(
+    versionName = "1.6.15-beta.15",
+    highlights = listOf(
+        "Die Einstellungen findest du unter Optionen in der unteren Leiste.",
+        "Das zweite Zahnrad oben entfällt. Aktualisieren und Zurück bleiben verfügbar."
+    )
+)
+
 internal fun changelogEntriesFor(versionName: String): List<String> {
     val normalized = normalizeVersionName(versionName)
-    return changelogTimeline()
+    return changelogTimeline(versionName)
         .firstOrNull { it.versionName == normalized }
         ?.highlights
-        ?: listOf(
-            "Neue Version mit Verbesserungen für Sync, UI und Stabilität.",
-            "Mehr Details findest du im vollständigen Update-Log."
-        )
+        ?: listOf("Für diese Version sind keine eigenen Versionshinweise hinterlegt.")
 }
 
-private fun normalizeVersionName(versionName: String): String {
-    return versionName.trim()
-        .removePrefix("v")
-        .substringBefore("-")
-}
+private fun normalizeVersionName(versionName: String): String =
+    versionName.trim().removePrefix("v").substringBefore("+")
 
-internal fun changelogTimeline(): List<ChangelogVersion> {
-    return listOf(
+// Keep test-only notes out of the production history, even when the major,
+// minor and patch version are the same.
+internal fun changelogTimeline(currentVersion: String? = null): List<ChangelogVersion> {
+    val preview = beta15Changelog.takeIf {
+        currentVersion?.let(::normalizeVersionName) == it.versionName
+    }
+    return listOfNotNull(
+        preview,
+        ChangelogVersion(
+            versionName = "1.6.14",
+            highlights = listOf(
+                "Die Prüfungsaktionen brauchen auf dem Handy weniger Platz.",
+                "Suche und Filter lassen sich gemeinsam zurücksetzen."
+            )
+        ),
+        ChangelogVersion(
+            versionName = "1.6.13",
+            highlights = listOf(
+                "Die Prüfungsansicht ist auf schmalen Displays und mit grosser Schrift besser bedienbar.",
+                "Screenreader erkennen Überschriften und Prüfungsdetails besser."
+            )
+        ),
         ChangelogVersion(
             versionName = "1.6.12",
             highlights = listOf(
