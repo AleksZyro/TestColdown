@@ -84,7 +84,7 @@ class StudyWorldUiTest {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ExamsTabContent(
                         ExamsTabUiState(exams = if (empty) emptyList() else exams,
-                            showSetupGuideCard = false), onEvent
+                            showSetupGuideCard = false), onEvent = onEvent
                     )
                 }
             }

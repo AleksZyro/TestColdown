@@ -144,6 +144,7 @@ import com.andrin.examcountdown.model.TimetableChangeType
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.ui.tabs.AgendaTabContent
 import com.andrin.examcountdown.ui.tabs.ExamsTabContent
+import com.andrin.examcountdown.ui.tabs.SavedExamNotice
 import com.andrin.examcountdown.ui.tabs.GradesTabContent
 import com.andrin.examcountdown.ui.tabs.TimetableTabContent
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
@@ -251,6 +252,7 @@ fun ExamCountdownScreen(
     val gradesTabUiState by viewModel.gradesTabUiState.collectAsStateWithLifecycle()
     val isDarkMode = isAppDarkTheme()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var savedExamNoticeId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIcalDialog by rememberSaveable { mutableStateOf(false) }
     var showOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var showReminderSettingsDialog by rememberSaveable { mutableStateOf(false) }
@@ -562,7 +564,8 @@ fun ExamCountdownScreen(
                     startsAtMillis = examMillis,
                     reminderAtMillis = reminderAtMillis,
                     reminderLeadTimesMinutes = reminderLeadTimes,
-                    studySessions = studySessions
+                    studySessions = studySessions,
+                    onSaved = { savedExamNoticeId = it }
                 )
             }
         )
@@ -1228,6 +1231,19 @@ fun ExamCountdownScreen(
                 when (selectedTab) {
                     HomeTab.EXAMS -> ExamsTabContent(
                         state = examsTabUiState,
+                        savedExamNotice = savedExamNoticeId?.let { examId ->
+                            SavedExamNotice(examId) { hidden, reveal ->
+                                if (hidden && snackbarHostState.showSnackbar(
+                                        message = "Prüfung gespeichert. Aktive Filter blenden sie aus.",
+                                        actionLabel = "Einblenden",
+                                        duration = SnackbarDuration.Long
+                                    ) == SnackbarResult.ActionPerformed
+                                ) {
+                                    reveal()
+                                }
+                                if (savedExamNoticeId == examId) savedExamNoticeId = null
+                            }
+                        },
                         onEvent = { event ->
                             when (event) {
                                 ExamsTabEvent.OpenIcalImport -> {

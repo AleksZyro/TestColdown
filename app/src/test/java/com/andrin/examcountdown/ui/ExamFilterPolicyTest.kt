@@ -141,4 +141,22 @@ class ExamFilterPolicyTest {
         val otherSubject = filters.copy(subject = "Mathematik")
         assertTrue(filterExams(listOf(french, far), emptyMap(), otherSubject, now).isEmpty())
     }
+    @Test fun revealClearsOnlySearchWhenOtherFiltersAllowTheExam() {
+        val details = mapOf(near.id to ExamSearchDetails("Zellteilung", "Naturkunde"))
+        val filters = ExamFilters(query = "Algebra", subject = "Naturkunde",
+            window = ExamWindowFilter.NEXT_7, sort = ExamSortMode.TITLE_AZ)
+        val revealed = filtersRevealingExam(near, details, filters, now)
+        assertEquals(filters.copy(query = ""), revealed)
+        assertEquals(listOf(near), filterExams(listOf(near, far), details, revealed, now))
+    }
+
+    @Test fun revealKeepsTheSearchAndSortWhenOnlySubjectAndWindowExcludeTheExam() {
+        val filters = ExamFilters(query = "Raum 42", subject = "Biologie",
+            window = ExamWindowFilter.NEXT_7, sort = ExamSortMode.LATEST_FIRST)
+        val revealed = filtersRevealingExam(far, emptyMap(), filters, now)
+        assertEquals(filters.copy(subject = SUBJECT_FILTER_ALL, window = ExamWindowFilter.ALL), revealed)
+        assertEquals(listOf(far), filterExams(listOf(near, far), emptyMap(), revealed, now))
+        assertEquals(revealed, filtersRevealingExam(far, emptyMap(), revealed, now))
+    }
+
 }

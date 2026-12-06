@@ -81,6 +81,23 @@ internal fun filterExams(
     }
 }
 
+/** Reveal the saved exam without removing filters it already satisfies. */
+internal fun filtersRevealingExam(
+    exam: Exam,
+    details: Map<String, ExamSearchDetails>,
+    filters: ExamFilters,
+    now: Long,
+    zone: ZoneId = SchoolTime.schoolZone
+): ExamFilters {
+    val defaults = ExamFilters(sort = filters.sort)
+    fun includes(only: ExamFilters) = filterExams(listOf(exam), details, only, now, zone).isNotEmpty()
+    return filters.copy(
+        query = filters.query.takeIf { includes(defaults.copy(query = it)) }.orEmpty(),
+        subject = filters.subject.takeIf { includes(defaults.copy(subject = it)) } ?: SUBJECT_FILTER_ALL,
+        window = filters.window.takeIf { includes(defaults.copy(window = it)) } ?: ExamWindowFilter.ALL
+    )
+}
+
 /** The spotlight is chronological even when the remaining list is sorted by subject or title. */
 internal fun nextUpcomingExam(exams: List<Exam>, now: Long): Exam? =
     exams.filter { it.startsAtEpochMillis >= now }

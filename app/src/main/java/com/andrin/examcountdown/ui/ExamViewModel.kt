@@ -261,7 +261,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         startsAtMillis: Long,
         reminderAtMillis: Long?,
         reminderLeadTimesMinutes: List<Long> = emptyList(),
-        studySessions: List<SchoolEvent> = emptyList()
+        studySessions: List<SchoolEvent> = emptyList(),
+        onSaved: (String) -> Unit = {}
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
@@ -279,6 +280,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 reminderLeadTimesMinutes = normalizedLeadTimes
             )
             repository.addExam(exam)
+            onSaved(exam.id)
             if (studySessions.isNotEmpty()) {
                 repository.addCustomEvents(studySessions)
             }
