@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -1877,8 +1879,22 @@ private fun AddExamDialog(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val titleFirst = landscape && configuration.screenHeightDp < 400
+    val titleField: @Composable () -> Unit = {
+        AppTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("Titel / Prüfung") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
+        properties = DialogProperties(usePlatformDefaultWidth = !landscape),
         title = { Text("Neue Prüfung") },
         text = {
             Column(
@@ -1887,6 +1903,7 @@ private fun AddExamDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (titleFirst) titleField()
                 AppTextField(
                     value = subject,
                     onValueChange = { subject = it },
@@ -1895,13 +1912,7 @@ private fun AddExamDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                AppTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Titel / Prüfung") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (!titleFirst) titleField()
 
                 AppTextField(
                     value = location,
