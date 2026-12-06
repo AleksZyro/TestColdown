@@ -7,6 +7,8 @@ body:
     attributes:
       value: |
         Describe the user problem first, then the proposed solution.
+        This issue is public. Use fictional examples and omit personal school data,
+        calendar links and credentials.
   - type: textarea
     id: problem
     attributes:
