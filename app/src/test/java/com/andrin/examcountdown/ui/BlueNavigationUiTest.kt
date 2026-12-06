@@ -56,6 +56,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /** Native component checks with synthetic data; no external service or dialog-save claims. */
 @RunWith(RobolectricTestRunner::class)
@@ -206,6 +209,43 @@ class BlueNavigationUiTest {
         compose.onNodeWithContentDescription("Nächster Tag").performScrollTo().performClick()
         compose.onNodeWithText("Keine Einträge").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Fiktives Klassenlager").assertDoesNotExist()
+    }
+
+    @Test fun openAgendaRefreshesExpiryAndTodayAtZurichMidnightWithoutNewData() {
+        val zone = SchoolTime.schoolZone
+        val nextDay = LocalDate.now(zone).plusDays(1)
+        val midnight = nextDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val now = AtomicLong(midnight - 100)
+        val exams = listOf(Exam("future", "Fiktive Prüfung", startsAtEpochMillis = midnight + 3_600_000))
+        val events = listOf(SchoolEvent("ends", "Fiktiver Termin",
+            startsAtEpochMillis = midnight - 3_600_000, endsAtEpochMillis = midnight))
+        SchoolTime.nowProvider = now::get
+        try {
+            compose.setContent {
+                ExamCountdownTheme {
+                    Surface(Modifier.fillMaxSize()) {
+                        EventsTimelineContent(
+                            exams = exams, lessons = emptyList(), events = events,
+                            hasIcalUrl = true, importEventsEnabled = true,
+                            onOpenIcalImport = {}, onEnableEventsImportAndSync = {},
+                            onAddCustomEvents = {}, onDeleteCustomEvent = {}, onUpdateCustomEvent = {}
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Liste").performClick()
+            compose.onNodeWithText("2 Einträge").assertIsDisplayed()
+            now.set(midnight)
+            compose.mainClock.advanceTimeBy(240)
+
+            compose.onNodeWithText("1 Eintrag").assertIsDisplayed()
+            compose.onNodeWithText("Kalender").performClick()
+            compose.onNodeWithText("Heute").performScrollTo().performClick()
+            val todayLabel = nextDay.format(DateTimeFormatter.ofPattern("EEE, dd.MM.", Locale.GERMAN))
+            compose.onNodeWithText(todayLabel).assertIsDisplayed()
+        } finally {
+            SchoolTime.resetNowProviderForTest()
+        }
     }
 
     @Test fun settingsOverviewAndWholeToggleRowAreAccessible() {
