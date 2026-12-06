@@ -1007,14 +1007,27 @@ fun ExamCountdownScreen(
     pendingBackupRestore?.let { prepared ->
         AlertDialog(
             onDismissRequest = { pendingBackupRestore = null },
-            title = { Text("Backup-Vorschau") },
-            text = {
+            title = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Backup prüfen")
+                    Text(
+                        "Vorhandene Einträge werden ersetzt.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Prüfungen: ${prepared.exams.size}")
                     Text("Lektionen: ${prepared.lessons.size}")
                     Text("Termine: ${prepared.events.size}")
-                    Text("Stundenplanänderungen: ${prepared.changes.size}")
-                    Text("Beim Wiederherstellen werden die vorhandenen Einträge ersetzt. Einstellungen aus der Sicherung werden übernommen.")
+                    Text("Änderungen am Stundenplan: ${prepared.changes.size}")
+                    Text("Einstellungen aus der Sicherung werden übernommen.")
                 }
             },
             dismissButton = { TextButton(onClick = { pendingBackupRestore = null }) { Text("Abbrechen") } },
