@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.data
 
 import com.andrin.examcountdown.model.Exam
+import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -83,29 +84,39 @@ class IcalImporter {
             if (isCenterboardExam) return true
         }
 
-        val text = listOf(
-            uid,
-            event.summary,
-            event.description.orEmpty(),
-            event.location.orEmpty()
-        )
-            .joinToString(" ")
-            .lowercase(Locale.ROOT)
+        // The UID is a provider identifier, and a room name is not a category.
+        // A clear title wins over incidental language in a description.
+        val titleWords = keywordTokens(event.summary)
+        if (titleWords.any { it in excludedEventWords }) return false
+        if (titleWords.any(::isExamKeyword)) return true
 
-        val positiveKeywords = listOf(
-            "prüfung", "pruefung", "test", "klausur", "exam", "quiz", "lernkontrolle",
-            "matura", "probe", "prüfungstermin", "assessment", "nachprüfung", "nachpruefung",
-            "aufnahmeprüfung", "aufnahmepruefung", "kurzprüfung", "kurzpruefung", "kontrolle"
-        )
-        val negativeKeywords = listOf(
-            "lektion", "unterricht", "stunde", "stundenplan", "termin", "event", "anlass",
-            "sprechstunde", "abgabe", "ferien", "urlaub", "ausflug", "meeting"
-        )
-
-        val containsExamKeyword = positiveKeywords.any { keyword -> text.contains(keyword) }
-        val containsExcludedKeyword = negativeKeywords.any { keyword -> text.contains(keyword) }
-        return containsExamKeyword && !containsExcludedKeyword
+        val detailWords = keywordTokens(event.description.orEmpty())
+        return detailWords.none { it in excludedEventWords } && detailWords.any(::isExamKeyword)
     }
+
+    private val eventWord = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N}]*""")
+    private val examWords = setOf(
+        "prüfung", "pruefung", "prüfungen", "pruefungen", "test", "tests", "klausur", "exam", "exams",
+        "quiz", "lernkontrolle", "matura", "probe", "prüfungstermin", "pruefungstermin", "assessment",
+        "nachprüfung", "nachpruefung", "aufnahmeprüfung", "aufnahmepruefung", "kurzprüfung", "kurzpruefung",
+        "kontrolle"
+    )
+    private val excludedEventWords = setOf(
+        "lektion", "unterricht", "stunde", "stundenplan", "termin", "event", "anlass", "sprechstunde",
+        "abgabe", "ferien", "urlaub", "ausflug", "meeting"
+    )
+
+    private fun keywordTokens(text: String): List<String> =
+        eventWord.findAll(Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT))
+            .map { it.value }
+            .toList()
+
+    private fun isExamKeyword(word: String): Boolean =
+        word in examWords ||
+            // Common compounds such as Mathematikprüfung still denote exams.
+            // Do not apply a generic suffix rule to "test" (e.g. Protest).
+            ((word.endsWith("prüfung") || word.endsWith("pruefung")) &&
+                !word.endsWith("überprüfung") && !word.endsWith("ueberpruefung"))
 
     private data class ParsedIcalEvent(
         val uid: String?,
