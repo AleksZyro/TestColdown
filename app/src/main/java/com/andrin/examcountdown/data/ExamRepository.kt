@@ -68,10 +68,15 @@ data class AppLockVerificationResult(
     val lockoutRemainingMillis: Long = 0L
 )
 
-class ExamRepository(
+class ExamRepository internal constructor(
     private val appContext: Context,
-    preferencesDataStoreOverride: DataStore<Preferences>? = null
+    preferencesDataStoreOverride: DataStore<Preferences>?,
+    secureIcalUrlStoreOverride: SecureIcalUrlStore?
 ) {
+    constructor(
+        appContext: Context,
+        preferencesDataStoreOverride: DataStore<Preferences>? = null
+    ) : this(appContext, preferencesDataStoreOverride, null)
     private val examsKey = stringPreferencesKey("exams_json")
     private val lessonsKey = stringPreferencesKey("lessons_json")
     private val eventsKey = stringPreferencesKey("events_json")
@@ -125,7 +130,7 @@ class ExamRepository(
     private val preferencesDataStore: DataStore<Preferences> =
         preferencesDataStoreOverride ?: appContext.dataStore
     private val secureIcalUrlStore: SecureIcalUrlStore by lazy {
-        SecureIcalUrlStore(appContext)
+        secureIcalUrlStoreOverride ?: SecureIcalUrlStore(appContext)
     }
     private val snapshotStore = ExamSnapshotStore(preferencesDataStore, json)
     private val syncMetadataStore = ExamSyncMetadataStore()
@@ -663,8 +668,11 @@ class ExamRepository(
                 prepared.changes
             )
 
-            if (sanitizedUrl != null) {
-                secureIcalUrlStore.writeAll(listOf(sanitizedUrl))
+            // Older backups can supply a link on an unconfigured app, but
+            // must not replace the calendar connections on this installation.
+            val linkToMigrate = normalizeImportedIcalUrl(preferences[iCalUrlKey]) ?: sanitizedUrl
+            if (linkToMigrate != null && secureIcalUrlStore.readAll().isEmpty()) {
+                secureIcalUrlStore.writeAll(listOf(linkToMigrate))
                 preferences[iCalUrlRevisionKey] = System.currentTimeMillis()
             }
             preferences.remove(iCalUrlKey)
