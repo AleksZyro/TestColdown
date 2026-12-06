@@ -10,6 +10,7 @@ import com.andrin.examcountdown.ui.HomeTab
 import com.andrin.examcountdown.util.formatCompactDay
 import com.andrin.examcountdown.util.formatExamDateShort
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -17,6 +18,7 @@ import java.util.Locale
 private val widgetZone = ZoneId.of("Europe/Zurich")
 private val widgetClock = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY)
 private val widgetMonth = DateTimeFormatter.ofPattern("MMM", Locale.GERMANY)
+private val widgetShortDay = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
 
 internal data class WidgetCountdown(val value: String, val unit: String)
 
@@ -40,11 +42,19 @@ internal fun widgetCountdown(item: WidgetTimelineItem, now: Long): WidgetCountdo
     }
 }
 
+private fun laterAllDayDate(item: WidgetTimelineItem, first: LocalDate): LocalDate? {
+    if (item.endsAtEpochMillis <= item.startsAtEpochMillis) return null
+    // All-day events use [start, end). Look at the last included instant in school time.
+    val last = Instant.ofEpochMilli(item.endsAtEpochMillis).minusNanos(1).atZone(widgetZone).toLocalDate()
+    return last.takeIf { it.isAfter(first) }
+}
+
 internal fun widgetTimeDetails(item: WidgetTimelineItem, config: WidgetConfig): String {
     val start = Instant.ofEpochMilli(item.startsAtEpochMillis).atZone(widgetZone)
     val end = Instant.ofEpochMilli(item.endsAtEpochMillis).atZone(widgetZone)
     val time = when {
-        item.isAllDay -> "Ganztägig"
+        item.isAllDay -> laterAllDayDate(item, start.toLocalDate())
+            ?.let { "Ganztägig bis ${widgetShortDay.format(it)}" } ?: "Ganztägig"
         start.toLocalDate() != end.toLocalDate() -> "${widgetClock.format(start)} – ${formatCompactDay(end.toLocalDate())} ${widgetClock.format(end)}"
         item.endsAtEpochMillis > item.startsAtEpochMillis -> "${widgetClock.format(start)}–${widgetClock.format(end)}"
         else -> widgetClock.format(start)
@@ -68,7 +78,11 @@ internal fun widgetStatus(item: WidgetTimelineItem, now: Long): String = when {
 
 internal fun widgetDetails(item: WidgetTimelineItem, config: WidgetConfig): String {
     val date = if (item.isAllDay) {
-        formatCompactDay(Instant.ofEpochMilli(item.startsAtEpochMillis).atZone(ZoneId.of("Europe/Zurich")).toLocalDate()) + " · Ganztägig"
+        val start = Instant.ofEpochMilli(item.startsAtEpochMillis).atZone(widgetZone).toLocalDate()
+        val end = laterAllDayDate(item, start)
+        val days = if (end == null) formatCompactDay(start)
+            else "${widgetShortDay.format(start)}–${widgetShortDay.format(end)}"
+        "$days · Ganztägig"
     } else formatExamDateShort(item.startsAtEpochMillis)
     val location = item.location?.trim()?.takeIf { it.isNotEmpty() && config.showLocation && !config.privacyMode }
     return listOfNotNull(date, location).joinToString(" · ")

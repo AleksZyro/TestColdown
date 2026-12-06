@@ -71,6 +71,26 @@ class WidgetNativeTest {
         bitmap.recycle()
     }
 
+    @Test fun nativeRemoteViewsMakeTheLastIncludedDateAvailableInListAndFocusWidgets() {
+        val trip = WidgetTimelineItem(
+            "trip", "Fiktiver Termin", Instant.parse("2026-10-23T22:00:00Z").toEpochMilli(),
+            Instant.parse("2026-10-26T23:00:00Z").toEpochMilli(), WidgetItemKind.EVENT, isAllDay = true
+        )
+        val list = render(list = true, height = 440, data = listOf(trip))
+        val row = list.findViewById<ViewGroup>(R.id.listRows).getChildAt(0)
+        assertTrue(row.findViewById<TextView>(R.id.widgetRowDetails).text.contains("26.10"))
+        assertTrue(row.contentDescription.contains("26.10"))
+        for ((width, height) in listOf(260 to 195, 320 to 240, 320 to 590)) {
+            val focus = render(list = false, height = height, width = width, data = listOf(trip))
+            val detail = focus.findViewById<TextView>(R.id.nextExamTime)
+            assertTrue(detail.text.contains("26.10"))
+            assertFalse(detail.text.contains("27.10"))
+            val layout = checkNotNull(detail.layout)
+            assertTrue((0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
+            screenshot(focus, "widget-multiday-${width}x${height}")
+        }
+    }
+
     @Test fun nativeWidgetsRenderLightAndDarkAndGearOpensTheirOwnConfiguration() {
         for (dark in listOf(false, true)) {
             RuntimeEnvironment.setQualifiers("w411dp-h891dp" + (if (dark) "-night" else "-notnight") + "-mdpi")
