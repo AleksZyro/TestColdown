@@ -21,8 +21,10 @@
 - Unter `Optionen → Kalender → Erinnerungen` kannst du stille Zeiten einstellen. Mit `Test senden` prüfst du den Empfang und kannst bei Bedarf die Android-Freigabe erteilen.
 
 ## Backup
-- `Optionen → Daten → Sicherung exportieren` für Sicherung.
-- `Optionen → Daten → Sicherung importieren` für Wiederherstellung.
+1. Öffne `Optionen → Daten → Sicherung exportieren`. Lass die Verschlüsselung eingeschaltet und wähle ein Passwort mit mindestens zehn Zeichen. Bewahre das Passwort getrennt von der Datei auf.
+2. Speichere die Datei zum Beispiel unter `Downloads`. Warte auf «Backup exportiert» und kontrolliere in der Android-App `Dateien`, dass die Sicherung dort liegt, bevor du die App entfernst. Android kann `.json` an den Namen `.ecbkp` anhängen. Das ändert die Verschlüsselung nicht; du musst die Datei nicht umbenennen.
+3. **Ein Import ersetzt vorhandene Einträge.** Wenn du den aktuellen Stand behalten möchtest, exportiere ihn zuerst separat. Wähle dann `Optionen → Daten → Sicherung importieren`, öffne die gewünschte Datei und gib bei einer verschlüsselten Sicherung das ursprüngliche Passwort ein.
+
 - Persönliche iCal-Abolinks sind auch in passwortgeschützten Sicherungen nicht enthalten. Nach einer Neuinstallation den Link erneut unter `Optionen → Kalender → Kalender verbinden` eingeben. Teile ihn nicht öffentlich.
 
 ## Bei Problemen
