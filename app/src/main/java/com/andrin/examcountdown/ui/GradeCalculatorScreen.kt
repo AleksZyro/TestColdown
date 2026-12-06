@@ -85,23 +85,21 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     var maxGradeText by rememberSaveable { mutableStateOf("6.0") }
     var targetGradeByPointsText by rememberSaveable { mutableStateOf("4.0") }
 
-    val parsedRows = rows.mapNotNull { row ->
-        val grade = parseSchoolGrade(row.grade)
-        val weight = parsePositiveGradeNumber(row.weight)
-        val category = row.category.trim().ifBlank { "Allgemein" }
-        if (grade == null || weight == null || weight <= 0.0) {
-            null
-        } else {
-            Triple(grade, weight, category)
-        }
+    val exactInputs = rows.map { row ->
+        val grade = parseSchoolGradeDecimal(row.grade)
+        val weight = parseGradeWeightDecimal(row.weight)
+        if (grade == null || weight == null) null
+        else Triple(grade, weight, row.category.trim().ifBlank { "Allgemein" })
     }
-
-    val invalidRows = rows.any { row ->
-        row.grade.isNotBlank() && (parseSchoolGrade(row.grade) == null || parsePositiveGradeNumber(row.weight) == null)
+    val invalidRows = rows.indices.any { index -> rows[index].grade.isNotBlank() && exactInputs[index] == null }
+    val exactRows = exactInputs.filterNotNull()
+    val parsedRows = exactRows.map { (grade, weight, category) ->
+        Triple(grade.toDouble(), weight.toDouble(), category)
     }
     val weightedRows = parsedRows.map { it.first to it.second }
     val average = if (invalidRows) null else weightedGradeAverage(weightedRows)
-    val meetsPassingThreshold = average != null && weightedGradeMeetsThreshold(weightedRows, 4.0)
+    val meetsAverageThreshold = average != null &&
+        weightedGradeMeetsThreshold(exactRows.map { it.first to it.second }, 4.toBigDecimal())
     val categoryAverages = gradeCategoryAverages(parsedRows)
 
     val targetAverage = parseSchoolGrade(targetAverageText)
@@ -218,7 +216,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     }
                 }
 
-                ResultPill(average = average, invalidRows = invalidRows, passed = meetsPassingThreshold)
+                ResultPill(average = average, invalidRows = invalidRows, meetsThreshold = meetsAverageThreshold)
 
                 if (!invalidRows && categoryAverages.isNotEmpty()) {
                     Text(
@@ -532,19 +530,19 @@ private fun GradeRowEditor(
 }
 
 @Composable
-private fun ResultPill(average: Double?, invalidRows: Boolean, passed: Boolean) {
+private fun ResultPill(average: Double?, invalidRows: Boolean, meetsThreshold: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val averageText = average?.let(::formatNumber) ?: "–"
     val background = when {
         invalidRows -> scheme.errorContainer
         average == null -> scheme.surfaceVariant
-        passed -> scheme.primaryContainer
+        meetsThreshold -> scheme.primaryContainer
         else -> scheme.errorContainer
     }
     val foreground = when {
         invalidRows -> scheme.onErrorContainer
         average == null -> scheme.onSurfaceVariant
-        passed -> scheme.onPrimaryContainer
+        meetsThreshold -> scheme.onPrimaryContainer
         else -> scheme.onErrorContainer
     }
     Surface(Modifier.fillMaxWidth(), color = background, shape = MaterialTheme.shapes.medium) {
@@ -556,7 +554,7 @@ private fun ResultPill(average: Double?, invalidRows: Boolean, passed: Boolean) 
             Text(when {
                 invalidRows -> "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen."
                 average == null -> "Füge eine gültige Note und ein Gewicht hinzu."
-                passed -> "Schnitt mindestens 4,0"
+                meetsThreshold -> "Schnitt mindestens 4,0"
                 averageText == "4,00" -> "Gerundet 4,00 · ungerundet unter 4,0"
                 else -> "Schnitt unter 4,0"
             }, style = MaterialTheme.typography.bodySmall, color = foreground)

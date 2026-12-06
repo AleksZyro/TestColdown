@@ -15,7 +15,7 @@ private val decimalGradeNumber = Regex("""[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9
 private val categorySpaces = Regex("""[\s\p{Zs}]+""")
 
 /** Accept decimal commas and dots without treating them as thousands separators. */
-internal fun parseGradeNumber(raw: String): Double? {
+private fun normalizedGradeNumber(raw: String): String? {
     val input = raw.trim()
     val decimal = if (groupSeparator.containsMatchIn(input)) {
         if (!groupedGradeNumber.matches(input)) return null
@@ -24,14 +24,25 @@ internal fun parseGradeNumber(raw: String): Double? {
         input
     }
     if (!decimalGradeNumber.matches(decimal)) return null
-    return decimal.replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+    return decimal.replace(',', '.')
 }
 
-internal fun parseSchoolGrade(raw: String): Double? =
-    parseGradeNumber(raw)?.takeIf { it in 1.0..6.0 }
+internal fun parseGradeNumber(raw: String): Double? =
+    normalizedGradeNumber(raw)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
-internal fun parsePositiveGradeNumber(raw: String): Double? =
-    parseGradeNumber(raw)?.takeIf { it > 0.0 }
+internal fun parseSchoolGradeDecimal(raw: String): BigDecimal? =
+    normalizedGradeNumber(raw)?.toBigDecimalOrNull()?.takeIf { it in BigDecimal.ONE..6.toBigDecimal() }
+
+internal fun parseSchoolGrade(raw: String): Double? = parseSchoolGradeDecimal(raw)?.toDouble()
+
+internal fun parseGradeWeightDecimal(raw: String): BigDecimal? =
+    normalizedGradeNumber(raw)?.toBigDecimalOrNull()?.takeIf {
+        // The displayed average also needs a positive, finite binary weight.
+        val weight = it.toDouble()
+        weight.isFinite() && weight > 0.0
+    }
+
+internal fun parsePositiveGradeNumber(raw: String): Double? = parseGradeWeightDecimal(raw)?.toDouble()
 
 /** Scale weights first so even large, finite weights cannot overflow the average. */
 internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
@@ -41,13 +52,13 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     return values.sumOf { it.first * (it.second / scale) } / weight
 }
 
-/** Compare the exact decimal distance from the target without dividing. */
-internal fun weightedGradeMeetsThreshold(values: List<Pair<Double, Double>>, threshold: Double): Boolean {
-    val target = BigDecimal.valueOf(threshold)
-    return values.isNotEmpty() && values.fold(BigDecimal.ZERO) { total, (grade, weight) ->
-        total.add(BigDecimal.valueOf(grade).subtract(target).multiply(BigDecimal.valueOf(weight)))
-    }.signum() >= 0
-}
+/** Compare the written decimal grades and weights without rounding or dividing. */
+internal fun weightedGradeMeetsThreshold(
+    values: List<Pair<BigDecimal, BigDecimal>>,
+    threshold: BigDecimal
+): Boolean = values.isNotEmpty() && values.fold(BigDecimal.ZERO) { total, (grade, weight) ->
+    total.add(grade.subtract(threshold).multiply(weight))
+}.signum() >= 0
 
 private fun normalizedGradeCategory(raw: String): String =
     Normalizer.normalize(raw, Normalizer.Form.NFC).replace(categorySpaces, " ").trim().ifBlank { "Allgemein" }

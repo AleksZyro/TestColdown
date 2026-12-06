@@ -44,6 +44,12 @@ class GradeNumberPolicyTest {
         listOf("0", "6.01", "-2", "fünf", "1e308").forEach { assertNull(parseSchoolGrade(it)) }
     }
 
+    @Test fun gradeValidationRunsBeforeBinaryRoundingChangesBoundaryValues() {
+        assertNull(parseSchoolGrade("0.99999999999999999"))
+        assertNull(parseSchoolGrade("6,0000000000000001"))
+        assertEquals(6.0, parseSchoolGrade("6,0000000000000000")!!, 0.0)
+    }
+
     @Test fun weightsArePositiveAndFinite() {
         assertEquals(0.5, parsePositiveGradeNumber("0,5")!!, 0.0)
         listOf("0", "-1", "", "Infinity").forEach { assertNull(parsePositiveGradeNumber(it)) }
@@ -55,12 +61,16 @@ class GradeNumberPolicyTest {
         assertNull(weightedGradeAverage(emptyList()))
     }
 
-    @Test fun passingThresholdUsesDecimalWeightsRatherThanTheRoundedAverage() {
-        assertTrue(weightedGradeMeetsThreshold(listOf(1.0 to 1.0, 4.1 to 30.0), 4.0))
-        assertFalse(weightedGradeMeetsThreshold(listOf(3.999 to 1.0), 4.0))
-        assertFalse(weightedGradeMeetsThreshold(listOf(4.0 to 1e308, 3.0 to 1e-308), 4.0))
-        assertTrue(weightedGradeMeetsThreshold(listOf(4.0 to 1e308, 5.0 to 1e-308), 4.0))
-        assertFalse(weightedGradeMeetsThreshold(emptyList(), 4.0))
+    @Test fun averageThresholdUsesTheWrittenDecimalsRatherThanTheRoundedAverage() {
+        fun reachesFour(vararg values: Pair<String, String>) =
+            weightedGradeMeetsThreshold(values.map { it.first.toBigDecimal() to it.second.toBigDecimal() }, 4.toBigDecimal())
+
+        assertTrue(reachesFour("1" to "1", "4.1" to "30"))
+        assertFalse(reachesFour("3.999" to "1"))
+        assertFalse(reachesFour("3.9999999999999999" to "1"))
+        assertFalse(reachesFour("4" to "1e308", "3" to "1e-308"))
+        assertTrue(reachesFour("4" to "1e308", "5" to "1e-308"))
+        assertFalse(reachesFour())
     }
 
     @Test fun sortingKeepsDistinctUnicodeCategories() {
