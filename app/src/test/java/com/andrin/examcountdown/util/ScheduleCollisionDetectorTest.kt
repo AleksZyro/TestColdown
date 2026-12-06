@@ -241,6 +241,26 @@ class ScheduleCollisionDetectorTest {
     }
 
     @Test
+    fun onlyRealExamLabelsSuppressLessonCollisions() {
+        val at = LocalDate.of(2026, 12, 8).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
+        val exam = Exam(id = "it-exam", title = "Informatik", subject = "IT", startsAtEpochMillis = at)
+        val lessons = listOf(
+            "ordinary-word" to "Politik – Protestbewegungen",
+            "teacher-name" to "Deutsch · I24B · Test",
+            "raw-metadata" to "Soziologie_I24B_Exam",
+            "real-slot" to "Mathematik Prüfung",
+            "real-structured-slot" to "Nachpruefung · I24B · B23",
+            "real-test-slot" to "FR-Test · I24B · B23"
+        ).map { (id, title) ->
+            TimetableLesson(id = id, title = title, startsAtEpochMillis = at - 60000, endsAtEpochMillis = at + 60000)
+        }
+
+        val collisions = detectExamCollisions(listOf(exam), lessons, emptyList(), zone)
+
+        assertEquals(setOf("ordinary-word", "teacher-name", "raw-metadata"), collisions.map { it.sourceId }.toSet())
+    }
+
+    @Test
     fun exactTimeOverlapIgnoresAllDayEvents() {
         val examStart = LocalDate.now(zone).plusDays(4)
             .atTime(11, 0)

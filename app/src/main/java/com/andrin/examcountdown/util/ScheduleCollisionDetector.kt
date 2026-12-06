@@ -121,13 +121,16 @@ private fun subjectWords(text: String): List<String> =
         .map { it.value }
         .toList()
 
+private fun structuredLabelEnd(title: String): Int =
+    title.indexOfFirst { it == '·' || it == '_' }
+
 private fun isLikelySameSubjectLesson(exam: Exam, lesson: TimetableLesson): Boolean {
     val examSubject = subjectWords(exam.subject.orEmpty())
     if (examSubject.isEmpty()) return false
 
     // Imported lesson titles place the subject before class and teacher.
     // Accept the raw underscore-separated form too, but never match metadata.
-    val delimiter = lesson.title.indexOfFirst { it == '·' || it == '_' }
+    val delimiter = structuredLabelEnd(lesson.title)
     if (delimiter >= 0) {
         return subjectWords(lesson.title.substring(0, delimiter)) == examSubject
     }
@@ -137,12 +140,17 @@ private fun isLikelySameSubjectLesson(exam: Exam, lesson: TimetableLesson): Bool
     return subjectWords(lesson.title).windowed(examSubject.size).any { it == examSubject }
 }
 
+private val examSlotWords = setOf(
+    "prüfung", "pruefung", "prüfungen", "pruefungen",
+    "prüfungstermin", "pruefungstermin", "nachprüfung", "nachpruefung",
+    "kurzprüfung", "kurzpruefung", "aufnahmeprüfung", "aufnahmepruefung",
+    "exam", "exams", "test", "tests"
+)
+
 private fun looksLikeExamSlotLabel(text: String): Boolean {
-    val normalized = text.lowercase()
-    return normalized.contains("prüfung") ||
-        normalized.contains("pruefung") ||
-        normalized.contains("exam") ||
-        normalized.contains("test")
+    val end = structuredLabelEnd(text)
+    val label = if (end >= 0) text.substring(0, end) else text
+    return subjectWords(label).any { it in examSlotWords }
 }
 
 fun collisionsByExam(collisions: List<ExamCollision>): Map<String, List<ExamCollision>> {
