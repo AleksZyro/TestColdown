@@ -9,6 +9,7 @@ import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.model.Exam
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -75,6 +76,22 @@ class BackupRestoreIntegrationTest {
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
         assertEquals(writes, store.writes)
         assertEquals(listOf(original), repository.readSnapshot())
+    }
+
+    @Test
+    fun restoringABackupKeepsReleaseNotesAlreadyViewedOnThisInstallation() = runBlocking {
+        val store = TestPreferences()
+        val repository = ExamRepository(ApplicationProvider.getApplicationContext(), store)
+        repository.setLastSeenVersion("fixture-version")
+        val previous = Exam(id = "previous", title = "Vorhanden", startsAtEpochMillis = 1_000L)
+        val restored = Exam(id = "restored", title = "Aus Sicherung", startsAtEpochMillis = 2_000L)
+        repository.addExam(previous)
+
+        val prepared = repository.prepareBackupRestore(Json.encodeToString(AppBackup(exams = listOf(restored))))
+        repository.restoreBackup(prepared)
+
+        assertEquals("fixture-version", repository.lastSeenVersionFlow.first())
+        assertEquals(listOf(restored), repository.readSnapshot())
     }
 
     private class TestPreferences : DataStore<Preferences> {
