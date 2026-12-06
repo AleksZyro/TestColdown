@@ -159,4 +159,18 @@ class ExamFilterPolicyTest {
         assertEquals(revealed, filtersRevealingExam(far, emptyMap(), revealed, now))
     }
 
+    @Test fun germanKeyboardAlternativesFindExamsAndKeepACompatibleSearchWhenRevealing() {
+        val detailed = far.copy(title = "Prüfung", location = "Mühlestraße B24")
+        val ordinary = near.copy(title = "Baecker", location = "Bauernhof")
+        val exams = listOf(detailed, ordinary)
+        for (query in listOf("Pruefung Muehlestrasse B24", "Prufung Muhlestrasse B24")) {
+            assertEquals(listOf(detailed), filterExams(exams, emptyMap(), ExamFilters(query = query), now))
+        }
+        assertEquals(listOf(ordinary), filterExams(exams, emptyMap(), ExamFilters(query = "Bäcker"), now))
+        assertTrue(filterExams(exams, emptyMap(), ExamFilters(query = "Baur"), now).isEmpty())
+
+        val active = ExamFilters(query = "Pruefung", subject = "Biologie", sort = ExamSortMode.TITLE_AZ)
+        assertEquals(active.copy(subject = SUBJECT_FILTER_ALL), filtersRevealingExam(detailed, emptyMap(), active, now))
+    }
+
 }

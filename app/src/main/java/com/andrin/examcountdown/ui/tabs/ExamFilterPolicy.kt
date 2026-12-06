@@ -43,10 +43,22 @@ internal data class ExamSearchDetails(val title: String, val subject: String?)
 private val searchWordSeparator = Regex("[\\s\\p{Z}]+")
 private val searchDiacritics = Regex("\\p{M}+")
 
-private fun normalizeSearch(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFD)
-        .replace(searchDiacritics, "")
-        .lowercase(Locale.ROOT)
+private val germanUmlaut = Regex("([aou])\u0308")
+
+private data class ExamSearchForms(val folded: String, val expanded: String) {
+    fun includes(term: ExamSearchForms): Boolean =
+        folded.contains(term.folded) || expanded.contains(term.expanded)
+}
+
+private fun searchForms(text: String): ExamSearchForms {
+    val decomposed = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        .replace("ß", "ss")
+    return ExamSearchForms(
+        folded = decomposed.replace(searchDiacritics, ""),
+        expanded = germanUmlaut.replace(decomposed) { "${it.groupValues[1]}e" }
+            .replace(searchDiacritics, "")
+    )
+}
 
 internal fun filterExams(
     exams: List<Exam>,
@@ -55,7 +67,7 @@ internal fun filterExams(
     now: Long,
     zone: ZoneId = SchoolTime.schoolZone
 ): List<Exam> {
-    val searchTerms = normalizeSearch(filters.query).split(searchWordSeparator).filter { it.isNotEmpty() }
+    val searchTerms = filters.query.split(searchWordSeparator).map(::searchForms).filter { it.folded.isNotEmpty() }
     val end = filters.window.maxDaysAhead?.let { schoolWindowEnd(now, it, zone) }
     fun title(exam: Exam) = (details[exam.id]?.title ?: exam.title).lowercase(Locale.ROOT)
     fun subject(exam: Exam) = (details[exam.id]?.subject ?: exam.subject).orEmpty()
@@ -66,8 +78,8 @@ internal fun filterExams(
             return@filter false
         }
         if (searchTerms.isEmpty()) return@filter true
-        val fields = listOf(subject(exam), title(exam), exam.location.orEmpty()).map(::normalizeSearch)
-        searchTerms.all { term -> fields.any { field -> field.contains(term) } }
+        val fields = listOf(subject(exam), title(exam), exam.location.orEmpty()).map(::searchForms)
+        searchTerms.all { term -> fields.any { field -> field.includes(term) } }
     }
     return when (filters.sort) {
         ExamSortMode.NEXT_FIRST -> result.sortedBy { it.startsAtEpochMillis }
