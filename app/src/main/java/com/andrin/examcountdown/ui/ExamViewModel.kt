@@ -436,13 +436,6 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportBackupJson(onDone: (Result<String>) -> Unit) {
-        viewModelScope.launch {
-            val result = runCatching { repository.exportBackupJson() }
-            onDone(result)
-        }
-    }
-
     internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
         repository.prepareBackupRestore(raw)
 

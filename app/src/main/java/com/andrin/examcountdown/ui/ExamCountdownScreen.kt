@@ -295,7 +295,6 @@ fun ExamCountdownScreen(
     val hostActivity = remember(context) { context as? FragmentActivity }
     val lifecycleOwner = LocalLifecycleOwner.current
     val biometricAvailable = remember(context) { isBiometricUnlockAvailable(context) }
-    var pendingBackupJson by remember { mutableStateOf<String?>(null) }
     var pendingBackupImportRaw by remember { mutableStateOf<String?>(null) }
     var pendingBackupRestore by remember { mutableStateOf<PreparedBackupRestore?>(null) }
     var backupRestoreInProgress by remember { mutableStateOf(false) }
@@ -472,16 +471,27 @@ fun ExamCountdownScreen(
         }
     }
 
+    val backupViewModel: BackupDocumentViewModel = viewModel()
+    val backupDocumentRequest by backupViewModel.backupDocument.request.collectAsStateWithLifecycle()
+    val backupDocumentNotice by backupViewModel.backupDocument.notice.collectAsStateWithLifecycle()
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = CreateBackupDocument()
-    ) { uri ->
-        val backupJson = pendingBackupJson ?: return@rememberLauncherForActivityResult
-        pendingBackupJson = null
-        if (uri == null) return@rememberLauncherForActivityResult
-
-        launchDocumentExport("Backup exportiert.", "Backup fehlgeschlagen") {
-            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, backupJson)
+        contract = CreateBackupDocument(),
+        onResult = backupViewModel::finishBackupDocument
+    )
+    LaunchedEffect(backupDocumentRequest) {
+        val request = backupDocumentRequest ?: return@LaunchedEffect
+        if (backupViewModel.backupDocument.claim(request)) {
+            try {
+                exportBackupLauncher.launch(request)
+            } catch (error: Exception) {
+                backupViewModel.backupDocumentFailed(error)
+            }
         }
+    }
+    LaunchedEffect(backupDocumentNotice) {
+        val message = backupDocumentNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        backupViewModel.backupDocument.clearNotice(message)
     }
 
     suspend fun showBackupPreview(raw: String, password: String? = null) {
@@ -756,7 +766,7 @@ fun ExamCountdownScreen(
         )
     }
 
-    val onSettingsAction: (SettingsAction) -> Unit = { action ->
+    val onSettingsAction: (SettingsAction) -> Unit = settingsAction@{ action ->
         when (action) {
             SettingsAction.SYNC_NOW -> {
                 triggerManualRefresh()
@@ -805,6 +815,10 @@ fun ExamCountdownScreen(
                 showAppLockDialog = true
             }
             SettingsAction.BACKUP_EXPORT -> {
+                if (backupViewModel.backupDocument.isBusy) {
+                    scope.launch { snackbarHostState.showSnackbar("Der Backup-Export läuft bereits.") }
+                    return@settingsAction
+                }
                 backupExportPassword = ""
                 backupExportAllowUnencrypted = false
                 backupExportUnencryptedWarningConfirmed = false
@@ -900,7 +914,10 @@ fun ExamCountdownScreen(
                     showBackupExportUnencryptedWarningDialog = false
                 }
             },
-            onDismiss = { showBackupExportDialog = false },
+            onDismiss = {
+                showBackupExportDialog = false
+                backupExportPassword = ""
+            },
             onConfirm = confirmExport@{
                 val exportMode = resolveBackupExportMode(
                     userRequestedUnencrypted = backupExportAllowUnencrypted,
@@ -915,28 +932,9 @@ fun ExamCountdownScreen(
                     return@confirmExport
                 }
                 showBackupExportDialog = false
-                viewModel.exportBackupJson { result ->
-                    result.onSuccess { json ->
-                        runCatching {
-                            if (exportMode == BackupExportMode.UNENCRYPTED) {
-                                json
-                            } else {
-                                BackupCrypto.encrypt(json, backupExportPassword.trim())
-                            }
-                        }.onSuccess { payload ->
-                            pendingBackupJson = payload
-                            exportBackupLauncher.launch(
-                                BackupDocumentRequest(exportMode, System.currentTimeMillis())
-                            )
-                        }.onFailure { throwable ->
-                            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                            scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
-                        }
-                    }.onFailure { throwable ->
-                        val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                        scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
-                    }
-                }
+                val password = backupExportPassword.trim()
+                backupExportPassword = ""
+                backupViewModel.prepareBackupDocument(exportMode, password)
             }
         )
     }
