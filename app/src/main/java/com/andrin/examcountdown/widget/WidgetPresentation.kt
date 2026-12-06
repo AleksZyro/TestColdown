@@ -76,14 +76,16 @@ internal fun widgetStatus(item: WidgetTimelineItem, now: Long): String = when {
     }
 }
 
+private fun widgetAllDayRange(item: WidgetTimelineItem): String {
+    val start = Instant.ofEpochMilli(item.startsAtEpochMillis).atZone(widgetZone).toLocalDate()
+    val end = laterAllDayDate(item, start)
+    return if (end == null) formatCompactDay(start)
+        else "${widgetShortDay.format(start)}–${widgetShortDay.format(end)}"
+}
+
 internal fun widgetDetails(item: WidgetTimelineItem, config: WidgetConfig): String {
-    val date = if (item.isAllDay) {
-        val start = Instant.ofEpochMilli(item.startsAtEpochMillis).atZone(widgetZone).toLocalDate()
-        val end = laterAllDayDate(item, start)
-        val days = if (end == null) formatCompactDay(start)
-            else "${widgetShortDay.format(start)}–${widgetShortDay.format(end)}"
-        "$days · Ganztägig"
-    } else formatExamDateShort(item.startsAtEpochMillis)
+    val date = if (item.isAllDay) "${widgetAllDayRange(item)} · Ganztägig"
+    else formatExamDateShort(item.startsAtEpochMillis)
     val location = item.location?.trim()?.takeIf { it.isNotEmpty() && config.showLocation && !config.privacyMode }
     return listOfNotNull(date, location).joinToString(" · ")
 }
@@ -149,16 +151,25 @@ internal object WidgetPresentation {
             compact -> R.layout.widget_next_exam_compact
             else -> R.layout.widget_next_exam
         })
-        views.setTextViewText(R.id.nextWidgetHeader, if (config.mode == WidgetMode.EXAMS) "Nächste Prüfung" else "Nächster Termin")
+        val examsOnly = config.mode == WidgetMode.EXAMS
+        val fullHeading = if (examsOnly) "Nächste Prüfung" else "Nächster Termin"
+        // The compact header reserves 24 dp for padding and 96 dp for two
+        // touch targets. Keep the remaining label readable at large font sizes.
+        val shortHeading = compact && width - 120 < 100 * fontScale
+        views.setTextViewText(R.id.nextWidgetHeader,
+            if (!shortHeading) fullHeading else if (examsOnly) "Prüfung" else "Agenda")
+        views.setContentDescription(R.id.nextWidgetHeader, fullHeading.takeIf { shortHeading })
         views.setTextViewText(R.id.nextExamTitle, item?.let { widgetVisibleTitle(it, config) } ?: "Keine Einträge")
         views.setInt(R.id.nextExamTitle, "setMaxLines", if (compact && height < 220 * fontScale) 1 else 2)
+        val datesOnly = shortHeading && item?.isAllDay == true
         views.setTextViewText(R.id.nextExamTime, item?.let {
             if (tall) {
                 val date = DateTimeFormatter.ofPattern("EEE, d. MMM", Locale.GERMANY)
                     .format(Instant.ofEpochMilli(it.startsAtEpochMillis).atZone(widgetZone))
                 listOf(date, widgetTimeDetails(it, config.copy(showLocation = false))).joinToString("\n")
-            } else widgetDetails(it, config)
+            } else if (datesOnly) widgetAllDayRange(it) else widgetDetails(it, config)
         } ?: "App öffnen · Zeitraum oder Kalender prüfen")
+        views.setContentDescription(R.id.nextExamTime, item?.takeIf { datesOnly }?.let { widgetDetails(it, config) })
         views.setInt(R.id.nextExamTime, "setMaxLines", if (tall) { if (fontScale > 1.2f) 4 else 3 } else if (compact) 1 else 2)
         if (tall) {
             val location = item?.location?.trim()?.takeIf { config.showLocation && !config.privacyMode && it.isNotEmpty() }

@@ -91,6 +91,54 @@ class WidgetNativeTest {
         }
     }
 
+    @Test fun narrowWidgetKeepsTheLastDayVisibleAtTwoHundredPercentText() {
+        val resources = context.resources
+        val original = android.content.res.Configuration(resources.configuration)
+        val large = android.content.res.Configuration(original).apply { fontScale = 2f }
+        @Suppress("DEPRECATION") resources.updateConfiguration(large, resources.displayMetrics)
+        try {
+            val trip = WidgetTimelineItem(
+                "large-trip", "Fiktives Klassenlager",
+                Instant.parse("2026-10-23T22:00:00Z").toEpochMilli(),
+                Instant.parse("2026-10-26T23:00:00Z").toEpochMilli(),
+                WidgetItemKind.EVENT, location = "Fiktiver Treffpunkt am Bahnhof", isAllDay = true
+            )
+            val focus = render(list = false, height = 180, width = 220, data = listOf(trip))
+            val heading = focus.findViewById<TextView>(R.id.nextWidgetHeader)
+            assertEquals("Agenda", heading.text.toString())
+            assertEquals("Nächster Termin", heading.contentDescription)
+            assertEquals(1, heading.layout.lineCount)
+            assertEquals(0, heading.layout.getEllipsisCount(0))
+            val examFocus = render(list = false, height = 180, width = 220,
+                config = WidgetConfig(WidgetMode.EXAMS), data = listOf(items.first()))
+            val examHeading = examFocus.findViewById<TextView>(R.id.nextWidgetHeader)
+            assertEquals("Prüfung", examHeading.text.toString())
+            assertEquals("Nächste Prüfung", examHeading.contentDescription)
+            assertEquals(1, examHeading.layout.lineCount)
+            assertEquals(0, examHeading.layout.getEllipsisCount(0))
+            val detail = focus.findViewById<TextView>(R.id.nextExamTime)
+            assertEquals("24.10.–26.10.", detail.text)
+            assertTrue(detail.contentDescription.contains("Ganztägig"))
+            val layout = checkNotNull(detail.layout)
+            assertEquals(0, layout.getEllipsisCount(0))
+            var contentEnd = 0
+            for (line in 0 until layout.lineCount) {
+                val end = if (layout.getEllipsisCount(line) > 0) {
+                    layout.getLineStart(line) + layout.getEllipsisStart(line)
+                } else layout.getLineEnd(line)
+                contentEnd = maxOf(end, contentEnd)
+            }
+            val visible = detail.text.take(contentEnd)
+            assertTrue("Visible date text: $visible", visible.contains("24.10.") && visible.contains("26.10."))
+            val visibleRect = Rect()
+            assertTrue(detail.getGlobalVisibleRect(visibleRect))
+            assertEquals(detail.height, visibleRect.height())
+            screenshot(focus, "widget-multiday-220x180-font-2")
+        } finally {
+            @Suppress("DEPRECATION") resources.updateConfiguration(original, resources.displayMetrics)
+        }
+    }
+
     @Test fun nativeWidgetsRenderLightAndDarkAndGearOpensTheirOwnConfiguration() {
         for (dark in listOf(false, true)) {
             RuntimeEnvironment.setQualifiers("w411dp-h891dp" + (if (dark) "-night" else "-notnight") + "-mdpi")
