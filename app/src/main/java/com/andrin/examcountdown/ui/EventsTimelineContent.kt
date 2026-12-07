@@ -69,6 +69,9 @@ import com.andrin.examcountdown.model.SchoolEventType
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.ui.theme.AppDimens
 import com.andrin.examcountdown.util.SchoolTime
+import com.andrin.examcountdown.util.agendaPickerTime
+import com.andrin.examcountdown.util.agendaStartAtTime
+import com.andrin.examcountdown.util.agendaStartOnDate
 import com.andrin.examcountdown.util.formatCountdown
 import com.andrin.examcountdown.util.formatExamDateShort
 import java.time.Instant
@@ -76,7 +79,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 import java.util.Locale
 
 private enum class CalendarSourceFilter(val title: String) {
@@ -1246,7 +1248,7 @@ private fun AddCustomEventDialog(
     onSave: (SchoolEvent) -> Unit
 ) {
     val context = LocalContext.current
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
+    val schoolZone = SchoolTime.schoolZone
     val now = remember { SchoolTime.nowMillis() }
     val initialStart = remember(editingEvent, initialStartsAtMillis, now) {
         editingEvent?.startsAtEpochMillis ?: initialStartsAtMillis ?: now
@@ -1263,6 +1265,17 @@ private fun AddCustomEventDialog(
     var startsAtMillis by rememberSaveable { mutableStateOf(initialStart) }
     var durationMinutesRaw by rememberSaveable { mutableStateOf("60") }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var invalidPickerSelection by rememberSaveable { mutableStateOf(false) }
+
+    fun applyPickerSelection(updated: Long?, message: String) {
+        invalidPickerSelection = updated == null
+        if (updated == null) {
+            errorMessage = message
+        } else {
+            startsAtMillis = updated
+            errorMessage = null
+        }
+    }
 
     LaunchedEffect(editingEvent?.id, initialStartsAtMillis) {
         title = editingEvent?.title.orEmpty()
@@ -1270,6 +1283,7 @@ private fun AddCustomEventDialog(
         startsAtMillis = initialStart
         durationMinutesRaw = initialDuration.toString()
         errorMessage = null
+        invalidPickerSelection = false
     }
 
     val startDateText = Instant.ofEpochMilli(startsAtMillis).atZone(schoolZone)
@@ -1302,21 +1316,18 @@ private fun AddCustomEventDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = startsAtMillis }
+                            val schoolTime = agendaPickerTime(startsAtMillis)
                             DatePickerDialog(
                                 context,
                                 { _, year, month, dayOfMonth ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = startsAtMillis
-                                        set(Calendar.YEAR, year)
-                                        set(Calendar.MONTH, month)
-                                        set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                                    }
-                                    startsAtMillis = updated.timeInMillis
+                                    applyPickerSelection(
+                                        agendaStartOnDate(startsAtMillis, year, month + 1, dayOfMonth),
+                                        "Diese Uhrzeit gibt es an diesem Datum in Zürich nicht. Wähle zuerst eine andere Uhrzeit."
+                                    )
                                 },
-                                calendar.get(Calendar.YEAR),
-                                calendar.get(Calendar.MONTH),
-                                calendar.get(Calendar.DAY_OF_MONTH)
+                                schoolTime.year,
+                                schoolTime.monthValue - 1,
+                                schoolTime.dayOfMonth
                             ).show()
                         },
                         modifier = Modifier.weight(1f)
@@ -1326,21 +1337,17 @@ private fun AddCustomEventDialog(
 
                     OutlinedButton(
                         onClick = {
-                            val calendar = Calendar.getInstance().apply { timeInMillis = startsAtMillis }
+                            val schoolTime = agendaPickerTime(startsAtMillis)
                             TimePickerDialog(
                                 context,
                                 { _, hourOfDay, minute ->
-                                    val updated = Calendar.getInstance().apply {
-                                        timeInMillis = startsAtMillis
-                                        set(Calendar.HOUR_OF_DAY, hourOfDay)
-                                        set(Calendar.MINUTE, minute)
-                                        set(Calendar.SECOND, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }
-                                    startsAtMillis = updated.timeInMillis
+                                    applyPickerSelection(
+                                        agendaStartAtTime(startsAtMillis, hourOfDay, minute),
+                                        "Diese Uhrzeit gibt es an diesem Datum in Zürich nicht. Wähle eine andere Uhrzeit."
+                                    )
                                 },
-                                calendar.get(Calendar.HOUR_OF_DAY),
-                                calendar.get(Calendar.MINUTE),
+                                schoolTime.hour,
+                                schoolTime.minute,
                                 true
                             ).show()
                         },
@@ -1372,6 +1379,7 @@ private fun AddCustomEventDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !invalidPickerSelection,
                 onClick = {
                     val normalizedTitle = title.trim()
                     val durationMinutes = durationMinutesRaw.toIntOrNull()
