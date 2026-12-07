@@ -23,7 +23,8 @@ data class IcalSyncResult(
     val roomChangedLessons: Int,
     val deltaNotModified: Boolean = false,
     val httpStatusCode: Int? = null,
-    val durationMillis: Long? = null
+    val durationMillis: Long? = null,
+    val hasUnexpandedRecurrences: Boolean = false
 ) {
     fun summaryText(): String {
         if (deltaNotModified) {
@@ -40,6 +41,22 @@ data class IcalSyncResult(
                 append(" erkannt.")
             }
         }
+    }
+}
+
+internal fun formatIcalConnectionPreview(
+    exams: Int,
+    lessons: Int,
+    events: Int,
+    includeEvents: Boolean,
+    links: Int,
+    hasUnexpandedRecurrences: Boolean
+): String = buildString {
+    val eventsInfo = if (includeEvents) " und $events Events" else ""
+    val linkInfo = if (links > 1) " aus $links Links" else ""
+    append("Verbindung erfolgreich. $exams Prüfungen, $lessons Lektionen$eventsInfo$linkInfo gefunden.")
+    if (hasUnexpandedRecurrences) {
+        append("\nSerienregeln erkannt. Wiederholungen und Ausnahmen werden nicht berechnet. Prüfe den Originalkalender.")
     }
 }
 
@@ -346,7 +363,7 @@ class IcalSyncEngine(
         }
         val raw = response.body ?: throw IOException("Leere iCal-Antwort")
         val shouldImportEvents = importEvents ?: repository.readImportEventsEnabled()
-        val examResult = examImporter.importFromRaw(raw)
+        val examResult = examImporter.importFromRaw(raw, inspectRecurrences = true)
         val timetableResult = timetableImporter.importFromRaw(raw)
         val eventsResult = if (shouldImportEvents) {
             eventImporter.importFromRaw(raw)
@@ -362,7 +379,8 @@ class IcalSyncEngine(
             movedLessons = 0,
             roomChangedLessons = 0,
             deltaNotModified = false,
-            httpStatusCode = response.httpStatusCode
+            httpStatusCode = response.httpStatusCode,
+            hasUnexpandedRecurrences = examResult.hasUnexpandedRecurrences
         )
     }
 

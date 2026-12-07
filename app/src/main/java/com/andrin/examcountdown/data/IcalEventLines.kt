@@ -29,6 +29,35 @@ internal fun directIcalEventLines(lines: Iterable<String>): Sequence<String> = s
     }
 }
 
+// Recognise schedule-affecting recurrence rules during a connection preview,
+// without expanding dates or treating an already supplied occurrence as missing.
+internal fun containsUnexpandedIcalRecurrences(lines: Iterable<String>): Boolean {
+    var active = false
+    var rule = false
+    var cancelled = false
+    for (line in directIcalEventLines(lines)) {
+        when (line) {
+            "BEGIN:VEVENT" -> {
+                active = true
+                rule = false
+                cancelled = false
+            }
+            "END:VEVENT" -> {
+                if (active && rule && !cancelled) return true
+                active = false
+            }
+            else -> if (active) {
+                val field = parseIcalContentLine(line) ?: continue
+                when (field.key) {
+                    "RRULE", "RDATE", "EXDATE", "EXRULE" -> rule = rule || field.value.isNotBlank()
+                    "STATUS" -> cancelled = cancelled || field.value.trim().equals("CANCELLED", ignoreCase = true)
+                }
+            }
+        }
+    }
+    return false
+}
+
 private data class IcalEventRevision(
     val lines: List<String>,
     val uid: String?,

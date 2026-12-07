@@ -14,6 +14,7 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncCoordinator
 import com.andrin.examcountdown.data.SyncExecutionResult
 import com.andrin.examcountdown.data.SyncStatus
+import com.andrin.examcountdown.data.formatIcalConnectionPreview
 import com.andrin.examcountdown.data.toSyncErrorMessage
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
@@ -363,6 +364,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 var examsImported = 0
                 var lessonsImported = 0
                 var eventsImported = 0
+                var hasUnexpandedRecurrences = false
 
                 normalizedUrls.forEach { link ->
                     val result = syncEngine.testConnection(
@@ -372,10 +374,12 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                     examsImported += result.examsImported
                     lessonsImported += result.lessonsImported
                     eventsImported += result.eventsImported
+                    hasUnexpandedRecurrences = hasUnexpandedRecurrences || result.hasUnexpandedRecurrences
                 }
-                val eventsInfo = if (includeEvents) " und $eventsImported Events" else ""
-                val linkInfo = if (normalizedUrls.size > 1) " aus ${normalizedUrls.size} Links" else ""
-                "Verbindung erfolgreich. $examsImported Prüfungen, $lessonsImported Lektionen$eventsInfo$linkInfo gefunden."
+                formatIcalConnectionPreview(
+                    examsImported, lessonsImported, eventsImported, includeEvents,
+                    normalizedUrls.size, hasUnexpandedRecurrences
+                )
             }.onSuccess { message ->
                 onDone(true, message)
             }.onFailure { throwable ->

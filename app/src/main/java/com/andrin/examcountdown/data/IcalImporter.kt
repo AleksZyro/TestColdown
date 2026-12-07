@@ -10,7 +10,8 @@ import kotlinx.coroutines.withContext
 
 data class IcalImportResult(
     val exams: List<Exam>,
-    val message: String
+    val message: String,
+    val hasUnexpandedRecurrences: Boolean = false
 )
 
 class IcalImporter {
@@ -22,12 +23,16 @@ class IcalImporter {
         importFromRawInternal(raw)
     }
 
-    internal suspend fun importFromRaw(raw: String): IcalImportResult = withContext(Dispatchers.Default) {
-        importFromRawInternal(raw)
+    internal suspend fun importFromRaw(
+        raw: String,
+        inspectRecurrences: Boolean = false
+    ): IcalImportResult = withContext(Dispatchers.Default) {
+        importFromRawInternal(raw, inspectRecurrences)
     }
 
-    private fun importFromRawInternal(raw: String): IcalImportResult {
+    private fun importFromRawInternal(raw: String, inspectRecurrences: Boolean = false): IcalImportResult {
         val lines = validateAndUnfoldCalendar(raw)
+        val hasUnexpandedRecurrences = inspectRecurrences && containsUnexpandedIcalRecurrences(lines)
         val parsedEvents = parseIcalEvents(lines)
             .filter { it.startsAtEpochMillis > System.currentTimeMillis() }
             .sortedBy { it.startsAtEpochMillis }
@@ -39,7 +44,8 @@ class IcalImporter {
         if (examCandidates.isEmpty()) {
             return IcalImportResult(
                 exams = emptyList(),
-                message = "Keine kommenden Prüfungen im iCal gefunden."
+                message = "Keine kommenden Prüfungen im iCal gefunden.",
+                hasUnexpandedRecurrences = hasUnexpandedRecurrences
             )
         }
 
@@ -61,7 +67,8 @@ class IcalImporter {
 
         return IcalImportResult(
             exams = exams,
-            message = "${exams.size} Prüfungen aus iCal importiert."
+            message = "${exams.size} Prüfungen aus iCal importiert.",
+            hasUnexpandedRecurrences = hasUnexpandedRecurrences
         )
     }
 
