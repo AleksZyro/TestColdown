@@ -279,11 +279,7 @@ class SchoolEventIcalImporter(
             .joinToString(" ")
             .lowercase(Locale.ROOT)
 
-        val examKeywords = listOf(
-            "prüfung", "pruefung", "test", "klausur", "exam", "quiz",
-            "lernkontrolle", "nachprüfung", "nachpruefung"
-        )
-        if (examKeywords.any { keyword -> text.contains(keyword) }) return false
+        if (looksLikeGenericIcalExam(event.summary, event.description)) return false
 
         val isCenterboard = uid.contains("@centerboard.ch")
         val isCenterboardExam = uid.contains("etp_") || uid.contains("pruefung@centerboard.ch")
