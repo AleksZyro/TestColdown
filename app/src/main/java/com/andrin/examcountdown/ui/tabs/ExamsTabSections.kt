@@ -529,6 +529,14 @@ internal fun NoExamResultsCard(
     }
 }
 
+private fun examDeleteDescription(exam: Exam, presentation: ExamPresentation): String =
+    listOfNotNull(
+        presentation.title,
+        presentation.subject?.takeIf { it.isNotBlank() },
+        formatExamDate(exam.startsAtEpochMillis),
+        exam.location?.takeIf { it.isNotBlank() }
+    ).joinToString(prefix = "Prüfung löschen: ")
+
 @Composable
 internal fun NextExamHero(
     exam: Exam,
@@ -575,7 +583,7 @@ internal fun NextExamHero(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Prüfung löschen"
+                            contentDescription = examDeleteDescription(exam, presentation)
                         )
                     }
                 }
@@ -798,7 +806,10 @@ internal fun ExamCard(
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) {
-                    Icon(imageVector = Icons.Outlined.Delete, contentDescription = "Löschen")
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = examDeleteDescription(exam, presentation)
+                    )
                 }
             }
 
