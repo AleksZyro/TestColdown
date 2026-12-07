@@ -199,7 +199,12 @@ class SchoolEventIcalImporter(
                             )
                         }
 
-                    val parsed = if (!cancelled && start != null && end != null && !summary.isNullOrBlank()) {
+                    // Reject unusable updates before they can erase an earlier occurrence.
+                    // A real cancellation is still handled separately without a schedule.
+                    val validRevision = instance == null || (start != null && end != null &&
+                        end.epochMillis > start.epochMillis &&
+                        (start.isDateOnly || end.isDateOnly || hasVisibleTimedDuration(start.epochMillis, end.epochMillis)))
+                    val parsed = if (!cancelled && validRevision && start != null && end != null && !summary.isNullOrBlank()) {
                         ParsedIcalEvent(
                             uid = uid,
                             instance = instance,
@@ -301,13 +306,11 @@ class SchoolEventIcalImporter(
             (event.endsAtEpochMillis - event.startsAtEpochMillis) in (20L * 60L * 1000L)..(8L * 60L * 60L * 1000L)
         if (looksLikeLesson) return false
 
-        val duration = event.endsAtEpochMillis - event.startsAtEpochMillis
-        if (!event.startsAtIsDateOnly && !event.endsAtIsDateOnly && duration < 10L * 60L * 1000L) {
-            return false
-        }
-
-        return true
+        return event.startsAtIsDateOnly || event.endsAtIsDateOnly ||
+            hasVisibleTimedDuration(event.startsAtEpochMillis, event.endsAtEpochMillis)
     }
+
+    private fun hasVisibleTimedDuration(start: Long, end: Long): Boolean = end - start >= 10L * 60L * 1000L
 
     private fun classifyEventType(event: ParsedIcalEvent): SchoolEventType {
         val text = listOf(
