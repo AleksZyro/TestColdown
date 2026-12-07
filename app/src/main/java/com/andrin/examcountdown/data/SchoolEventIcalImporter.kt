@@ -66,10 +66,8 @@ class SchoolEventIcalImporter(
         }
 
         val imported = parsed.map { event ->
-            val seed = event.uid?.takeIf { it.isNotBlank() }
-                ?: "${event.summary}|${event.startsAtEpochMillis}|${event.endsAtEpochMillis}|${event.location.orEmpty()}"
             SchoolEvent(
-                id = event.instance?.storageId() ?: "ical-event:$seed".replace("\\s+".toRegex(), "_"),
+                id = event.instance?.storageId() ?: "ical-event:${event.idSeed}".replace("\\s+".toRegex(), "_"),
                 title = normalizeGermanWords(event.summary).take(160),
                 type = classifyEventType(event),
                 location = event.location
@@ -117,6 +115,7 @@ class SchoolEventIcalImporter(
 
     private data class ParsedIcalEvent(
         val uid: String?,
+        val idSeed: String,
         val instance: InstanceKey?,
         val isSeriesMaster: Boolean,
         val summary: String,
@@ -136,9 +135,9 @@ class SchoolEventIcalImporter(
         var inEvent = false
         var cancelled = false
         var uid: String? = null
-        var summary: String? = null
+        var rawSummary: String? = null
         var description: String? = null
-        var location: String? = null
+        var rawLocation: String? = null
         var startsAt: ParsedDateTime? = null
         var endsAt: ParsedDateTime? = null
         var durationMillis: Long? = null
@@ -159,9 +158,9 @@ class SchoolEventIcalImporter(
                     inEvent = true
                     cancelled = false
                     uid = null
-                    summary = null
+                    rawSummary = null
                     description = null
-                    location = null
+                    rawLocation = null
                     startsAt = null
                     endsAt = null
                     durationMillis = null
@@ -204,14 +203,18 @@ class SchoolEventIcalImporter(
                     val validRevision = instance == null || (start != null && end != null &&
                         end.epochMillis > start.epochMillis &&
                         (start.isDateOnly || end.isDateOnly || hasVisibleTimedDuration(start.epochMillis, end.epochMillis)))
+                    val summary = rawSummary?.let(::decodeIcalText)
                     val parsed = if (!cancelled && validRevision && start != null && end != null && !summary.isNullOrBlank()) {
                         ParsedIcalEvent(
                             uid = uid,
+                            idSeed = uid?.takeIf { it.isNotBlank() }
+                                ?: "${legacyIcalIdentityText(rawSummary.orEmpty())}|${start.epochMillis}|${end.epochMillis}|" +
+                                    legacyIcalIdentityText(rawLocation.orEmpty()),
                             instance = instance,
                             isSeriesMaster = hasSeriesRule && instance == null,
                             summary = summary.orEmpty(),
                             description = description,
-                            location = location,
+                            location = rawLocation?.let(::decodeIcalText),
                             startsAtEpochMillis = start.epochMillis,
                             endsAtEpochMillis = end.epochMillis,
                             startsAtIsDateOnly = start.isDateOnly,
@@ -235,11 +238,11 @@ class SchoolEventIcalImporter(
                     val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
                         "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "SUMMARY" -> rawSummary = value
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> rawLocation = value
                         "DTSTART" -> startsAt = parseDateTime(
                             value = value,
                             tzid = params["TZID"],
@@ -402,16 +405,6 @@ class SchoolEventIcalImporter(
     private fun resolveZone(tzid: String?): ZoneId {
         if (tzid.isNullOrBlank()) return schoolZone
         return runCatching { ZoneId.of(tzid) }.getOrDefault(schoolZone)
-    }
-
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
     }
 
     private fun normalizeGermanWords(input: String): String {

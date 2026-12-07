@@ -47,12 +47,10 @@ class IcalImporter {
         }
 
         val exams = examCandidates.map { event ->
-            val stableIdSeed = event.uid?.takeIf { it.isNotBlank() }
-                ?: "${event.summary}|${event.startsAtEpochMillis}|${event.location.orEmpty()}"
             val summaryInfo = parseExamSummaryForDisplay(event.summary)
 
             Exam(
-                id = "ical:$stableIdSeed".replace("\\s+".toRegex(), "_"),
+                id = "ical:${event.idSeed}".replace("\\s+".toRegex(), "_"),
                 title = summaryInfo.title.take(140),
                 subject = summaryInfo.subject?.take(40),
                 location = event.location
@@ -88,6 +86,7 @@ class IcalImporter {
 
     private data class ParsedIcalEvent(
         val uid: String?,
+        val idSeed: String,
         val summary: String,
         val description: String?,
         val location: String?,
@@ -100,9 +99,9 @@ class IcalImporter {
         var inEvent = false
         var cancelled = false
         var uid: String? = null
-        var summary: String? = null
+        var rawSummary: String? = null
         var description: String? = null
-        var location: String? = null
+        var rawLocation: String? = null
         var startsAt: Long? = null
 
         latestStandaloneIcalEventLines(lines) { start, _, _ ->
@@ -113,20 +112,25 @@ class IcalImporter {
                     inEvent = true
                     cancelled = false
                     uid = null
-                    summary = null
+                    rawSummary = null
                     description = null
-                    location = null
+                    rawLocation = null
                     startsAt = null
                 }
 
                 "END:VEVENT" -> {
-                    if (inEvent && !cancelled && startsAt != null && !summary.isNullOrBlank()) {
+                    val start = startsAt
+                    val summary = rawSummary?.let(::decodeIcalText)
+                    if (inEvent && !cancelled && start != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
+                            idSeed = uid?.takeIf { it.isNotBlank() }
+                                ?: "${legacyIcalIdentityText(rawSummary.orEmpty())}|${start}|" +
+                                    legacyIcalIdentityText(rawLocation.orEmpty()),
                             summary = summary.orEmpty(),
                             description = description,
-                            location = location,
-                            startsAtEpochMillis = startsAt!!
+                            location = rawLocation?.let(::decodeIcalText),
+                            startsAtEpochMillis = start
                         )
                     }
                     inEvent = false
@@ -138,11 +142,11 @@ class IcalImporter {
                     val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
                         "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "SUMMARY" -> rawSummary = value
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> rawLocation = value
                         "DTSTART" -> startsAt = parseDateTime(value, params["TZID"])
                     }
                 }
@@ -303,16 +307,6 @@ class IcalImporter {
                 replacement.lowercase(Locale.ROOT)
             }
         }
-    }
-
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
     }
 
     private fun extractSubjectFromKeywordPattern(text: String): String? {

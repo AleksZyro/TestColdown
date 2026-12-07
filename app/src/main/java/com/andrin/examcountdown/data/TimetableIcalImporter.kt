@@ -177,11 +177,11 @@ class TimetableIcalImporter {
                     val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
                         "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "SUMMARY" -> summary = decodeIcalText(value)
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> location = decodeIcalText(value)
                         "DTSTART" -> startsAt = parseDateTime(
                             value = value,
                             tzid = params["TZID"],
@@ -485,13 +485,4 @@ class TimetableIcalImporter {
         return runCatching { ZoneId.of(tzid) }.getOrDefault(schoolZone)
     }
 
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
-    }
 }
