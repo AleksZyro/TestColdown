@@ -242,7 +242,7 @@ class IcalSyncEngine(
                 }
             }
 
-            val mergedExams = dedupeExams(importedExams)
+            val mergedExams = mergeIcalExams(importedExams)
             val mergedLessons = dedupeLessons(importedLessons)
             val mergedEvents = dedupeEvents(importedEvents)
 
@@ -388,15 +388,6 @@ class IcalSyncEngine(
         val raw = message.orEmpty()
         val match = Regex("HTTP-(\\d{3})").find(raw) ?: return null
         return match.groupValues.getOrNull(1)?.toIntOrNull()
-    }
-
-    private fun dedupeExams(items: List<Exam>): List<Exam> {
-        return items
-            .distinctBy { it.id }
-            .distinctBy { exam ->
-                "${exam.subject.orEmpty().trim().lowercase()}|${exam.title.trim().lowercase()}|${exam.startsAtEpochMillis}"
-            }
-            .sortedBy { it.startsAtEpochMillis }
     }
 
     private fun dedupeLessons(items: List<TimetableLesson>): List<TimetableLesson> {
