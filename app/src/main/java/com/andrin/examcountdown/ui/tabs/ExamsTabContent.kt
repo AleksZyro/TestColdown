@@ -65,6 +65,8 @@ import com.andrin.examcountdown.util.formatExamDate
 import com.andrin.examcountdown.util.formatReminderDateTime
 import com.andrin.examcountdown.util.formatReminderLeadTime
 
+private fun examItemKey(id: String): String = "exam:item:$id"
+
 private val ExamFiltersSaver = listSaver<ExamFilters, String>(
     save = { listOf(it.query, it.subject, it.window.name, it.sort.name) },
     restore = { ExamFilters(it[0], it[1], ExamWindowFilter.valueOf(it[2]), ExamSortMode.valueOf(it[3])) }
@@ -237,11 +239,12 @@ fun ExamsTabContent(
             }
         }
         nextExam?.let { exam ->
-            item("next-exam-${exam.id}") {
+            item(examItemKey(exam.id)) {
                 NextExamHero(
                     exam = exam,
                     presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
                     now = now,
+                    collisions = collisionMap[exam.id].orEmpty(),
                     onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
                     onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
                 )
@@ -313,7 +316,7 @@ fun ExamsTabContent(
                     }
                 }
             } else {
-                items(items = listExams, key = { it.id }) { exam ->
+                items(items = listExams, key = { examItemKey(it.id) }) { exam ->
                     val info = examPresentations[exam.id] ?: buildExamPresentation(exam)
                     ExamCard(
                         exam = exam,
