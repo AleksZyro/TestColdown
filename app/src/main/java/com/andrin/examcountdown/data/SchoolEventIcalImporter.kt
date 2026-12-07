@@ -11,6 +11,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -68,7 +69,7 @@ class SchoolEventIcalImporter(
             val seed = event.uid?.takeIf { it.isNotBlank() }
                 ?: "${event.summary}|${event.startsAtEpochMillis}|${event.endsAtEpochMillis}|${event.location.orEmpty()}"
             SchoolEvent(
-                id = "ical-event:$seed".replace("\\s+".toRegex(), "_"),
+                id = event.instance?.storageId() ?: "ical-event:$seed".replace("\\s+".toRegex(), "_"),
                 title = normalizeGermanWords(event.summary).take(160),
                 type = classifyEventType(event),
                 location = event.location
@@ -104,8 +105,20 @@ class SchoolEventIcalImporter(
         val isDateOnly: Boolean
     )
 
+    private data class InstanceKey(val uid: String, val original: ParsedDateTime) {
+        fun storageId(): String {
+            // UID and original recurrence position are independent of later DTSTART changes.
+            val name = "$uid\u0000${original.isDateOnly}:${original.epochMillis}"
+            return "ical-event:instance:${UUID.nameUUIDFromBytes(name.toByteArray(Charsets.UTF_8))}"
+        }
+    }
+
+    private data class InstanceRevision(val sequence: Int, val event: ParsedIcalEvent?)
+
     private data class ParsedIcalEvent(
         val uid: String?,
+        val instance: InstanceKey?,
+        val isSeriesMaster: Boolean,
         val summary: String,
         val description: String?,
         val location: String?,
@@ -118,6 +131,7 @@ class SchoolEventIcalImporter(
     private fun parseIcalEvents(raw: String): List<ParsedIcalEvent> {
         val lines = unfoldIcalLines(raw)
         val events = mutableListOf<ParsedIcalEvent>()
+        val revisions = linkedMapOf<InstanceKey, InstanceRevision>()
 
         var inEvent = false
         var cancelled = false
@@ -128,6 +142,9 @@ class SchoolEventIcalImporter(
         var startsAt: ParsedDateTime? = null
         var endsAt: ParsedDateTime? = null
         var durationMillis: Long? = null
+        var recurrenceId: ParsedDateTime? = null
+        var sequence = 0
+        var hasSeriesRule = false
 
         latestStandaloneIcalEventLines(lines) { start, end, duration ->
             val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
@@ -148,9 +165,16 @@ class SchoolEventIcalImporter(
                     startsAt = null
                     endsAt = null
                     durationMillis = null
+                    recurrenceId = null
+                    sequence = 0
+                    hasSeriesRule = false
                 }
 
                 "END:VEVENT" -> {
+                    if (!inEvent) return@forEach
+                    val instance = uid?.takeIf { it.isNotBlank() }?.let { seriesUid ->
+                        recurrenceId?.let { InstanceKey(seriesUid, it) }
+                    }
                     val start = startsAt
                     val end = endsAt
                         ?: start?.let { parsedStart ->
@@ -175,9 +199,11 @@ class SchoolEventIcalImporter(
                             )
                         }
 
-                    if (inEvent && !cancelled && start != null && end != null && !summary.isNullOrBlank()) {
-                        events += ParsedIcalEvent(
+                    val parsed = if (!cancelled && start != null && end != null && !summary.isNullOrBlank()) {
+                        ParsedIcalEvent(
                             uid = uid,
+                            instance = instance,
+                            isSeriesMaster = hasSeriesRule && instance == null,
                             summary = summary.orEmpty(),
                             description = description,
                             location = location,
@@ -186,6 +212,14 @@ class SchoolEventIcalImporter(
                             startsAtIsDateOnly = start.isDateOnly,
                             endsAtIsDateOnly = end.isDateOnly
                         )
+                    } else null
+                    if (instance == null) {
+                        if (parsed != null) events += parsed
+                    } else if (parsed != null || cancelled) {
+                        val old = revisions[instance]
+                        if (old == null || sequence > old.sequence || (sequence == old.sequence && cancelled)) {
+                            revisions[instance] = InstanceRevision(sequence, parsed)
+                        }
                     }
                     inEvent = false
                 }
@@ -214,12 +248,22 @@ class SchoolEventIcalImporter(
                         )
 
                         "DURATION" -> durationMillis = parseDuration(value)
+                        "RECURRENCE-ID" -> recurrenceId = parseDateTime(value, params["TZID"], params["VALUE"])
+                        "SEQUENCE" -> sequence = value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: 0
+                        "RRULE", "RDATE" -> hasSeriesRule = true
                     }
                 }
             }
         }
 
-        return events
+        // Keep only explicitly supplied points on the recurrence timeline. If an override
+        // targets the master DTSTART itself, it replaces that displayed occurrence.
+        val survivingBase = events.filterNot { event ->
+            event.isSeriesMaster && event.uid?.let {
+                InstanceKey(it, ParsedDateTime(event.startsAtEpochMillis, event.startsAtIsDateOnly)) in revisions
+            } == true
+        }
+        return survivingBase + revisions.values.mapNotNull { it.event }
     }
 
     private fun isEventLike(event: ParsedIcalEvent): Boolean {
