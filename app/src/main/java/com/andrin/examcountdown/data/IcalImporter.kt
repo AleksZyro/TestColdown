@@ -2,11 +2,8 @@ package com.andrin.examcountdown.data
 
 import com.andrin.examcountdown.model.Exam
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -210,28 +207,7 @@ class IcalImporter {
             }.getOrNull()
         }
 
-        if (value.endsWith("Z")) {
-            val utcFormatter = DateTimeFormatterBuilder()
-                .appendPattern("yyyyMMdd'T'HHmm")
-                .optionalStart().appendPattern("ss").optionalEnd()
-                .appendLiteral('Z')
-                .toFormatter(Locale.ROOT)
-
-            return runCatching {
-                val localDateTime = LocalDateTime.parse(value, utcFormatter)
-                localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
-            }.getOrNull()
-        }
-
-        val localFormatter = DateTimeFormatterBuilder()
-            .appendPattern("yyyyMMdd'T'HHmm")
-            .optionalStart().appendPattern("ss").optionalEnd()
-            .toFormatter(Locale.ROOT)
-
-        return runCatching {
-            val localDateTime = LocalDateTime.parse(value, localFormatter)
-            localDateTime.atZone(resolveZone(tzid)).toInstant().toEpochMilli()
-        }.getOrNull()
+        return parseIcalTimedMillis(value) { resolveZone(tzid) }
     }
 
     private fun resolveZone(tzid: String?): ZoneId {
