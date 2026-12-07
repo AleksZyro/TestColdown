@@ -51,11 +51,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +65,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.SchoolEventType
@@ -71,6 +75,7 @@ import com.andrin.examcountdown.ui.theme.AppDimens
 import com.andrin.examcountdown.util.SchoolTime
 import com.andrin.examcountdown.util.formatCountdown
 import com.andrin.examcountdown.util.formatExamDateShort
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -176,9 +181,9 @@ fun EventsTimelineContent(
     var showAddCustomEventDialog by rememberSaveable { mutableStateOf(false) }
     var eventDialogInitialStartsAtMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
-    val todayEpochDay = remember { LocalDate.now(ZoneId.of("Europe/Zurich")).toEpochDay() }
-    var dayFocusEpochDay by rememberSaveable { mutableStateOf(todayEpochDay) }
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
+    val schoolZone = SchoolTime.schoolZone
+    val today = rememberAgendaToday()
+    var dayFocusEpochDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val editingEvent = remember(editingEventId, events) {
         editingEventId?.let { id -> events.firstOrNull { it.id == id } }
     }
@@ -480,6 +485,7 @@ fun EventsTimelineContent(
                 AgendaMonthContent(
                     items = filteredItems,
                     schoolZone = schoolZone,
+                    today = today,
                     onOpenDay = { day ->
                         dayFocusEpochDay = day.toEpochDay()
                         layoutMode = AgendaLayoutMode.DAY
@@ -492,9 +498,10 @@ fun EventsTimelineContent(
                     date = selectedDayForTimeline,
                     items = filteredItems,
                     schoolZone = schoolZone,
+                    today = today,
                     onPreviousDay = { dayFocusEpochDay -= 1L },
                     onNextDay = { dayFocusEpochDay += 1L },
-                    onJumpToToday = { dayFocusEpochDay = todayEpochDay },
+                    onJumpToToday = { dayFocusEpochDay = currentAgendaDay().toEpochDay() },
                     onAddEvent = {
                         val startAt = selectedDayForTimeline
                             .atTime(17, 0)
@@ -525,13 +532,35 @@ fun EventsTimelineContent(
     }
 }
 
+private fun currentAgendaDay(): LocalDate =
+    Instant.ofEpochMilli(SchoolTime.nowMillis()).atZone(SchoolTime.schoolZone).toLocalDate()
+
+@Composable
+private fun rememberAgendaToday(): LocalDate {
+    val owner = LocalLifecycleOwner.current
+    val today by produceState(initialValue = currentAgendaDay(), key1 = owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val zone = SchoolTime.schoolZone
+            while (true) {
+                val now = SchoolTime.nowMillis()
+                val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+                value = date
+                // Use the next local day boundary, not a fixed 24 hours (DST).
+                val nextDay = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                delay((nextDay - now).coerceAtLeast(1L))
+            }
+        }
+    }
+    return today
+}
+
 @Composable
 private fun AgendaMonthContent(
     items: List<CalendarTimelineItem>,
     schoolZone: ZoneId,
+    today: LocalDate,
     onOpenDay: (LocalDate) -> Unit
 ) {
-    val today = remember { LocalDate.now(schoolZone) }
     var monthAnchorEpochDay by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toEpochDay()) }
     var selectedEpochDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val month = remember(monthAnchorEpochDay) { YearMonth.from(LocalDate.ofEpochDay(monthAnchorEpochDay)) }
@@ -639,8 +668,9 @@ private fun AgendaMonthContent(
                 ) {
                     TextButton(
                         onClick = {
-                            monthAnchorEpochDay = today.withDayOfMonth(1).toEpochDay()
-                            selectedEpochDay = today.toEpochDay()
+                            val currentDay = currentAgendaDay()
+                            monthAnchorEpochDay = currentDay.withDayOfMonth(1).toEpochDay()
+                            selectedEpochDay = currentDay.toEpochDay()
                         }
                     ) {
                         Text("Heute")
@@ -932,6 +962,7 @@ private fun AgendaDayTimelineContent(
     date: LocalDate,
     items: List<CalendarTimelineItem>,
     schoolZone: ZoneId,
+    today: LocalDate,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onJumpToToday: () -> Unit,
@@ -989,7 +1020,6 @@ private fun AgendaDayTimelineContent(
                 .hour
         }
     }
-    val today = remember { LocalDate.now(schoolZone) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(
