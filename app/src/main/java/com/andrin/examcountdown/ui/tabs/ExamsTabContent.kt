@@ -129,6 +129,7 @@ internal fun ExamsTabContent(
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
     val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
+    val nextWeekCount = remember(exams, now) { examWorkload(exams, now).next7 }
     val listExams = remember(filteredExams, nextExam) {
         val heroId = nextExam?.id ?: return@remember filteredExams
         filteredExams.filterNot { it.id == heroId }
@@ -226,6 +227,15 @@ internal fun ExamsTabContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item("exam-week-workload") {
+            val countLabel = if (nextWeekCount == 1) "1 Prüfung" else "$nextWeekCount Prüfungen"
+            Text(
+                text = "Nächste 7 Tage (alle Fächer): $countLabel",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         nextExam?.let { exam ->
             item("next-exam-${exam.id}") {
                 NextExamHero(
