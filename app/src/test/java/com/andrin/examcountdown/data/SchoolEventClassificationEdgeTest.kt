@@ -9,6 +9,35 @@ import org.junit.Test
 
 class SchoolEventClassificationEdgeTest {
     @Test
+    fun hyphenatedExamAppointmentAndPluralCompoundsStayOutOfSchoolEvents() = runBlocking {
+        val zone = ZoneId.of("Europe/Zurich")
+        val today = LocalDate.now(zone)
+        val day = today.plusDays(2).format(DateTimeFormatter.BASIC_ISO_DATE)
+        val schoolImporter = SchoolEventIcalImporter { today.atStartOfDay(zone).toInstant().toEpochMilli() }
+        fun event(uid: String, title: String, detail: String = "") = listOf(
+            "BEGIN:VEVENT", "UID:$uid@fixture.invalid", "SUMMARY:$title", "DESCRIPTION:$detail",
+            "DTSTART;TZID=Europe/Zurich:${day}T120000", "DTEND;TZID=Europe/Zurich:${day}T130000",
+            "END:VEVENT"
+        ).joinToString("\n")
+        val raw = listOf(
+            "BEGIN:VCALENDAR",
+            event("hyphen", "Prüfungs-Termin: Mathematik"),
+            event("detail", "Fachbewertung", "Pruefungs‑Termin: Englisch"),
+            event("plural", "Mathematikprüfungen"),
+            event("inspection", "Brandmelderüberprüfungen"),
+            event("normal", "Termin im Testzentrum"),
+            event("holiday", "Ferien", "Info zu Prüfungs-Termin"),
+            "END:VCALENDAR"
+        ).joinToString("\n")
+
+        val exams = IcalImporter().importFromRaw(raw).exams.map { it.id }.toSet()
+        assertEquals(setOf("ical:hyphen@fixture.invalid", "ical:detail@fixture.invalid",
+            "ical:plural@fixture.invalid"), exams)
+        val events = schoolImporter.importFromRaw(raw).events.map { it.title }.toSet()
+        assertEquals(setOf("Brandmelderüberprüfungen", "Termin im Testzentrum", "Ferien"), events)
+    }
+
+    @Test
     fun examKeywordInOpaqueUidOrVenueDoesNotHideSchoolEvent() = runBlocking {
         val schoolZone = ZoneId.of("Europe/Zurich")
         val importer = SchoolEventIcalImporter {
