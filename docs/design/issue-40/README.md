@@ -26,11 +26,13 @@ Die Liste ist die Startansicht, nicht eine Sammlung gleich wichtiger Karten. Die
 | Akzent | #2049B7 | #A9C0FF |
 | Blaue Markierung | #E9EFFF | #27395E |
 | Trennlinie | #D8E0EF | #384661 |
+| Eingabefeld-Rand | #687A99 | #788AA8 |
 | Text auf Hauptaktion | #FFFFFF | #14223B |
 
 - Startwerte für Compose: 16 dp Seitenabstand, 8–12 dp Zwischenraum, 8–12 dp Radius, Trennlinien statt einer Schattenkarte pro Zeile.
 - Typografie: 28 sp für den Titel der Ansicht, 16 sp und halbfett für Prüfungstitel, 14 sp für Datum und Metadaten. Texte nicht abschneiden; Schriftvergrösserung geht vor Fixhöhen.
 - Plus, Lupe, Filter und Zeilenmenü verwenden benannte Aktionen mit mindestens 48 dp Berührungsfläche. «Nächste», «Kein Treffer» und Konflikthinweise brauchen Text, nicht nur Farbe. Amber und Rot bleiben Warnungen vorbehalten; die Warnfarben sind erst mit der nativen Palette festzulegen.
+- Eingabefelder erhalten einen eigenen, sichtbareren Rand: Die Feldgrenze braucht mindestens 3:1 Kontrast zum angrenzenden Hintergrund. Trennlinien zwischen Prüfungen bleiben dezent.
 
 ## Zustände
 
@@ -52,6 +54,8 @@ Die Liste ist die Startansicht, nicht eine Sammlung gleich wichtiger Karten. Die
 
 ## Was tatsächlich geprüft wurde
 
-[Browser-Protokoll](browser-check.json): Chromium bei 320 und 390 CSS-Pixeln in Hell und Dunkel. Geprüft: keine horizontale Überbreite oder abgeschnittenen Texte in den geprüften Elementen, 48-Pixel-Kopfaktionen, Sortierung und Jahreswechsel, leere Treffer, Hinzufügen bei aktivem Fachfilter, Rückkehr zum Ziel per Tastatur, 200 % CSS-Schrift und scrollbar bleibender Dialog im kurzen Fenster. Das ersetzt keine native Prüfung.
+[Browser-Protokoll des ursprünglichen Layoutstands](browser-check.json): Chromium bei 320 und 390 CSS-Pixeln in Hell und Dunkel. Geprüft: keine horizontale Überbreite oder abgeschnittenen Texte in den geprüften Elementen, 48-Pixel-Kopfaktionen, Sortierung und Jahreswechsel, leere Treffer, Hinzufügen bei aktivem Fachfilter, Rückkehr zum Ziel per Tastatur, 200 % CSS-Schrift und scrollbar bleibender Dialog im kurzen Fenster. Das ersetzt keine native Prüfung.
+
+[Kontrastprotokoll des aktuellen Prototyps](contrast-check.json): Die Ränder von Suche, Fachfilter, Sortierung und den fünf Feldern im Hinzufügen-Dialog erreichen in Chromium und WebKit bei 320 und 390 CSS-Pixeln mindestens 3,95:1 in Hell und 4,16:1 in Dunkel. Zuvor waren es in Chromium mindestens 1,21:1 bzw. 1,54:1. Der [reproduzierbare Messlauf](contrast-check.cjs) liest die berechneten Browserfarben und misst den Rand gegen Feldfläche und umgebende Oberfläche. Das ist eine Teilprüfung nach [WCAG 2.2, Nicht-Text-Kontrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html), keine Abnahme des gesamten Prototyps oder der Android-App.
 
 Für die oben angegebenen Haupt-/Sekundärtext-, Akzent- und Hauptaktions-Paare ergeben sich rechnerisch mindestens 6,37:1. Das ist eine Auswahl von Paaren gegen den [WCAG-Kontrast-Richtwert](https://www.w3.org/TR/WCAG22/#contrast-minimum), keine formale AA-Abnahme. Die 48-dp-Zielfläche folgt der [Compose-Empfehlung](https://developer.android.com/develop/ui/compose/accessibility/api-defaults).
