@@ -197,11 +197,12 @@ internal fun ExamsTabContent(
                         onOpenIcalImport = onOpenIcalImport,
                         onRefreshNow = onRefreshNow,
                         onOpenHelp = onOpenHelp,
-                        onHide = onHideSetupGuide
+                        onHide = onHideSetupGuide,
+                        onOpenDiagnostics = onOpenSyncDiagnostics
                     )
                 }
             }
-            if (!lastSyncError.isNullOrBlank()) {
+            if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
                 item("sync-issue-empty") {
                     SyncIssueCard(
                         errorText = lastSyncError,
@@ -276,11 +277,12 @@ internal fun ExamsTabContent(
                     onOpenIcalImport = onOpenIcalImport,
                     onRefreshNow = onRefreshNow,
                     onOpenHelp = onOpenHelp,
-                    onHide = onHideSetupGuide
+                    onHide = onHideSetupGuide,
+                    onOpenDiagnostics = onOpenSyncDiagnostics
                 )
             }
         }
-        if (!lastSyncError.isNullOrBlank()) {
+        if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
             item("sync-issue") {
                 SyncIssueCard(
                     errorText = lastSyncError,

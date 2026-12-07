@@ -140,7 +140,8 @@ internal fun SetupGuideCard(
     onOpenIcalImport: () -> Unit,
     onRefreshNow: () -> Unit,
     onOpenHelp: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val hasError = !lastSyncError.isNullOrBlank() || shouldSuggestLinkRepair
     val actionText = when {
@@ -234,6 +235,27 @@ internal fun SetupGuideCard(
                     Text("Hilfe")
                 }
             }, minimumFieldWidth = 168.dp)
+            if (hasError && onOpenDiagnostics != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasIcalUrl && shouldSuggestLinkRepair) {
+                        TextButton(
+                            onClick = onRefreshNow,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Erneut versuchen")
+                        }
+                    }
+                    TextButton(
+                        onClick = onOpenDiagnostics,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Diagnose öffnen")
+                    }
+                }
+            }
             TextButton(
                 onClick = onHide,
                 modifier = Modifier.align(Alignment.End)
