@@ -24,6 +24,7 @@ class SchoolEventIcalImporter(
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) {
     private val schoolZone: ZoneId = ZoneId.of("Europe/Zurich")
+    private val wholeDayDuration = Regex("""\+?P([0-9]+)([DW])""", RegexOption.IGNORE_CASE)
 
     suspend fun importFromUrl(url: String): SchoolEventImportResult = withContext(Dispatchers.IO) {
         val normalizedUrl = normalizeAndValidateIcalUrl(url)
@@ -140,7 +141,7 @@ class SchoolEventIcalImporter(
         var rawLocation: String? = null
         var startsAt: ParsedDateTime? = null
         var endsAt: ParsedDateTime? = null
-        var durationMillis: Long? = null
+        var durationValue: String? = null
         var recurrenceId: ParsedDateTime? = null
         var sequence = 0
         var hasSeriesRule = false
@@ -148,10 +149,8 @@ class SchoolEventIcalImporter(
         latestStandaloneIcalEventLines(lines) { start, end, duration ->
             val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
                 ?: return@latestStandaloneIcalEventLines false
-            val endDate = end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }
-            val endMillis = endDate?.epochMillis
-                ?: duration?.let(::parseDuration)?.let { startDate.epochMillis + it }
-            (endMillis != null && endMillis > startDate.epochMillis) || (startDate.isDateOnly && endDate == null)
+            val endDate = eventEnd(startDate, end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }, duration)
+            endDate != null && endDate.epochMillis > startDate.epochMillis
         }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
@@ -163,7 +162,7 @@ class SchoolEventIcalImporter(
                     rawLocation = null
                     startsAt = null
                     endsAt = null
-                    durationMillis = null
+                    durationValue = null
                     recurrenceId = null
                     sequence = 0
                     hasSeriesRule = false
@@ -175,28 +174,7 @@ class SchoolEventIcalImporter(
                         recurrenceId?.let { InstanceKey(seriesUid, it) }
                     }
                     val start = startsAt
-                    val end = endsAt
-                        ?: start?.let { parsedStart ->
-                            durationMillis?.let { parsedDuration ->
-                                ParsedDateTime(
-                                    epochMillis = parsedStart.epochMillis + parsedDuration,
-                                    isDateOnly = false
-                                )
-                            }
-                        }
-                        ?: start?.takeIf { it.isDateOnly }?.let {
-                            val nextDayStart = Instant.ofEpochMilli(it.epochMillis)
-                                .atZone(schoolZone)
-                                .toLocalDate()
-                                .plusDays(1)
-                                .atStartOfDay(schoolZone)
-                                .toInstant()
-                                .toEpochMilli()
-                            ParsedDateTime(
-                                epochMillis = nextDayStart,
-                                isDateOnly = true
-                            )
-                        }
+                    val end = start?.let { eventEnd(it, endsAt, durationValue) }
 
                     // Reject unusable updates before they can erase an earlier occurrence.
                     // A real cancellation is still handled separately without a schedule.
@@ -255,7 +233,7 @@ class SchoolEventIcalImporter(
                             valueType = params["VALUE"]
                         )
 
-                        "DURATION" -> durationMillis = parseDuration(value)
+                        "DURATION" -> durationValue = value
                         "RECURRENCE-ID" -> recurrenceId = parseDateTime(value, params["TZID"], params["VALUE"])
                         "SEQUENCE" -> sequence = value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: 0
                         "RRULE", "RDATE" -> hasSeriesRule = true
@@ -398,8 +376,30 @@ class SchoolEventIcalImporter(
         }.getOrNull()
     }
 
-    private fun parseDuration(value: String): Long? {
-        return runCatching { Duration.parse(value).toMillis() }.getOrNull()
+    private fun eventEnd(start: ParsedDateTime, explicitEnd: ParsedDateTime?, duration: String?): ParsedDateTime? {
+        if (explicitEnd != null) return explicitEnd
+        if (!start.isDateOnly) {
+            if (duration == null) return null
+            return runCatching {
+                val millis = Duration.parse(duration.trim()).toMillis()
+                ParsedDateTime(Math.addExact(start.epochMillis, millis), isDateOnly = false)
+            }.getOrNull()
+        }
+
+        val days = if (duration == null) 1L else {
+            // DATE starts use nominal calendar days/weeks (RFC 5545 §§3.3.6, 3.6.1).
+            // An invalid explicit duration is not the same as an omitted duration.
+            val match = wholeDayDuration.matchEntire(duration.trim()) ?: return null
+            val count = match.groupValues[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            if (match.groupValues[2].equals("W", ignoreCase = true)) {
+                runCatching { Math.multiplyExact(count, 7L) }.getOrNull() ?: return null
+            } else count
+        }
+        return runCatching {
+            val end = Instant.ofEpochMilli(start.epochMillis)
+                .atZone(schoolZone).toLocalDate().plusDays(days).atStartOfDay(schoolZone)
+            ParsedDateTime(end.toInstant().toEpochMilli(), isDateOnly = true)
+        }.getOrNull()
     }
 
     private fun resolveZone(tzid: String?): ZoneId {
