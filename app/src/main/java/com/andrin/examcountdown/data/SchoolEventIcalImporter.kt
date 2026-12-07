@@ -6,6 +6,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
@@ -22,6 +23,7 @@ class SchoolEventIcalImporter(
 ) {
     private val schoolZone: ZoneId = ZoneId.of("Europe/Zurich")
     private val wholeDayDuration = Regex("""\+?P([0-9]+)([DW])""", RegexOption.IGNORE_CASE)
+    private val timedCalendarDuration = Regex("""\+?P(?:([0-9]+)W|([0-9]+)D(T.+)?)""", RegexOption.IGNORE_CASE)
 
     suspend fun importFromUrl(url: String): SchoolEventImportResult = withContext(Dispatchers.IO) {
         val normalizedUrl = normalizeAndValidateIcalUrl(url)
@@ -137,6 +139,7 @@ class SchoolEventIcalImporter(
         var description: String? = null
         var rawLocation: String? = null
         var startsAt: ParsedDateTime? = null
+        var startZone: ZoneId = schoolZone
         var endsAt: ParsedDateTime? = null
         var durationValue: String? = null
         var recurrenceId: ParsedDateTime? = null
@@ -146,7 +149,12 @@ class SchoolEventIcalImporter(
         latestStandaloneIcalEventLines(lines) { start, end, duration ->
             val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
                 ?: return@latestStandaloneIcalEventLines false
-            val endDate = eventEnd(startDate, end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }, duration)
+            val endDate = eventEnd(
+                startDate,
+                end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) },
+                duration,
+                timedSourceZone(start.value, start.params["TZID"])
+            )
             endDate != null && endDate.epochMillis > startDate.epochMillis
         }.forEach { line ->
             when (line) {
@@ -158,6 +166,7 @@ class SchoolEventIcalImporter(
                     description = null
                     rawLocation = null
                     startsAt = null
+                    startZone = schoolZone
                     endsAt = null
                     durationValue = null
                     recurrenceId = null
@@ -171,7 +180,7 @@ class SchoolEventIcalImporter(
                         recurrenceId?.let { InstanceKey(seriesUid, it) }
                     }
                     val start = startsAt
-                    val end = start?.let { eventEnd(it, endsAt, durationValue) }
+                    val end = start?.let { eventEnd(it, endsAt, durationValue, startZone) }
 
                     // Reject unusable updates before they can erase an earlier occurrence.
                     // A real cancellation is still handled separately without a schedule.
@@ -218,11 +227,10 @@ class SchoolEventIcalImporter(
                         "SUMMARY" -> rawSummary = value
                         "DESCRIPTION" -> description = decodeIcalText(value)
                         "LOCATION" -> rawLocation = value
-                        "DTSTART" -> startsAt = parseDateTime(
-                            value = value,
-                            tzid = params["TZID"],
-                            valueType = params["VALUE"]
-                        )
+                        "DTSTART" -> {
+                            startsAt = parseDateTime(value, params["TZID"], params["VALUE"])
+                            startZone = timedSourceZone(value, params["TZID"])
+                        }
 
                         "DTEND" -> endsAt = parseDateTime(
                             value = value,
@@ -347,14 +355,16 @@ class SchoolEventIcalImporter(
             ?.let { ParsedDateTime(it, isDateOnly = false) }
     }
 
-    private fun eventEnd(start: ParsedDateTime, explicitEnd: ParsedDateTime?, duration: String?): ParsedDateTime? {
+    private fun eventEnd(
+        start: ParsedDateTime,
+        explicitEnd: ParsedDateTime?,
+        duration: String?,
+        startZone: ZoneId
+    ): ParsedDateTime? {
         if (explicitEnd != null) return explicitEnd
         if (!start.isDateOnly) {
-            if (duration == null) return null
-            return runCatching {
-                val millis = Duration.parse(duration.trim()).toMillis()
-                ParsedDateTime(Math.addExact(start.epochMillis, millis), isDateOnly = false)
-            }.getOrNull()
+            return duration?.let { timedDurationEnd(start.epochMillis, it.trim(), startZone) }
+                ?.let { ParsedDateTime(it, isDateOnly = false) }
         }
 
         val days = if (duration == null) 1L else {
@@ -370,6 +380,33 @@ class SchoolEventIcalImporter(
             val end = Instant.ofEpochMilli(start.epochMillis)
                 .atZone(schoolZone).toLocalDate().plusDays(days).atStartOfDay(schoolZone)
             ParsedDateTime(end.toInstant().toEpochMilli(), isDateOnly = true)
+        }.getOrNull()
+    }
+
+    private fun timedSourceZone(value: String, tzid: String?): ZoneId =
+        if (value.endsWith("Z")) ZoneOffset.UTC else resolveZone(tzid)
+
+    private fun timedDurationEnd(start: Long, duration: String, zone: ZoneId): Long? {
+        val nominal = timedCalendarDuration.matchEntire(duration)
+        val elapsedPart = when {
+            nominal != null -> nominal.groupValues[3]
+            duration.startsWith("PT", ignoreCase = true) -> duration.drop(1)
+            duration.startsWith("+PT", ignoreCase = true) -> duration.drop(2)
+            else -> return null
+        }
+        if (elapsedPart.any { it == '-' || it == '+' }) return null
+        return runCatching {
+            val days = when {
+                nominal == null -> 0L
+                nominal.groupValues[1].isNotEmpty() -> Math.multiplyExact(nominal.groupValues[1].toLong(), 7L)
+                else -> nominal.groupValues[2].toLong()
+            }
+            val elapsed = if (elapsedPart.isEmpty()) Duration.ZERO else Duration.parse("P$elapsedPart")
+            if (days == 0L && elapsed.isZero) return null
+            val instant = Instant.ofEpochMilli(start)
+            // RFC 5545 §3.3.6: add nominal days in the start's timezone before adding elapsed time.
+            val afterCalendar = if (days == 0L) instant else instant.atZone(zone).plusDays(days).toInstant()
+            afterCalendar.plus(elapsed).toEpochMilli()
         }.getOrNull()
     }
 
