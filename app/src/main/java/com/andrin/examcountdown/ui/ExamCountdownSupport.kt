@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.ui
 
+import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -12,11 +13,14 @@ import com.andrin.examcountdown.util.formatExamDate
 import com.andrin.examcountdown.util.formatExamDateShort
 import com.andrin.examcountdown.util.formatReminderLeadTime
 import com.andrin.examcountdown.util.formatTimeRange
+import com.andrin.examcountdown.util.resolveSchoolPickerWallTime
+import com.andrin.examcountdown.util.schoolPickerTime
 import java.io.OutputStream
 import java.net.URI
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 
 internal data class ChangelogVersion(
     val versionName: String,
@@ -643,35 +647,38 @@ internal fun openDateTimePicker(
     initialMillis: Long,
     onPicked: (Long) -> Unit
 ) {
-    val initial = Calendar.getInstance().apply { timeInMillis = initialMillis }
+    val initial = schoolPickerTime(initialMillis)
 
     DatePickerDialog(
         context,
         { _, year, month, dayOfMonth ->
-            val selected = Calendar.getInstance().apply {
-                set(Calendar.YEAR, year)
-                set(Calendar.MONTH, month)
-                set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                set(Calendar.HOUR_OF_DAY, initial.get(Calendar.HOUR_OF_DAY))
-                set(Calendar.MINUTE, initial.get(Calendar.MINUTE))
-            }
+            val date = LocalDate.of(year, month + 1, dayOfMonth)
 
             TimePickerDialog(
                 context,
                 { _, hourOfDay, minute ->
-                    selected.set(Calendar.HOUR_OF_DAY, hourOfDay)
-                    selected.set(Calendar.MINUTE, minute)
-                    selected.set(Calendar.SECOND, 0)
-                    selected.set(Calendar.MILLISECOND, 0)
-                    onPicked(selected.timeInMillis)
+                    val target = LocalDateTime.of(date, LocalTime.of(hourOfDay, minute))
+                    val pickedMillis = resolveSchoolPickerWallTime(initial, target)
+                    if (pickedMillis == null) {
+                        AlertDialog.Builder(context)
+                            .setTitle("Uhrzeit nicht verfügbar")
+                            .setMessage(
+                                "Diese Uhrzeit gibt es in Zürich wegen der Zeitumstellung nicht. " +
+                                    "Wähle eine andere Uhrzeit."
+                            )
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    } else {
+                        onPicked(pickedMillis)
+                    }
                 },
-                initial.get(Calendar.HOUR_OF_DAY),
-                initial.get(Calendar.MINUTE),
+                initial.hour,
+                initial.minute,
                 true
             ).show()
         },
-        initial.get(Calendar.YEAR),
-        initial.get(Calendar.MONTH),
-        initial.get(Calendar.DAY_OF_MONTH)
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth
     ).show()
 }
