@@ -1014,7 +1014,7 @@ fun ExamCountdownScreen(
 
     if (showFullChangelogDialog) {
         FullChangelogDialog(
-            versions = changelogTimeline(),
+            versions = changelogTimeline(BuildConfig.VERSION_NAME),
             onDismiss = {
                 showFullChangelogDialog = false
                 viewModel.setLastSeenVersion(BuildConfig.VERSION_NAME)
