@@ -552,12 +552,21 @@ internal fun NoExamResultsCard(
     }
 }
 
+private fun examDeleteDescription(exam: Exam, presentation: ExamPresentation): String =
+    listOfNotNull(
+        presentation.title,
+        presentation.subject?.takeIf { it.isNotBlank() },
+        formatExamDate(exam.startsAtEpochMillis),
+        exam.location?.takeIf { it.isNotBlank() }
+    ).joinToString(prefix = "Prüfung löschen: ")
+
 @Composable
 internal fun NextExamHero(
     sectionTitle: String,
     exam: Exam,
     presentation: ExamPresentation,
     now: Long,
+    collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -598,7 +607,7 @@ internal fun NextExamHero(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Prüfung «${presentation.title}» löschen"
+                            contentDescription = examDeleteDescription(exam, presentation)
                         )
                     }
                 }
@@ -620,6 +629,8 @@ internal fun NextExamHero(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                ExamCollisionLabel(collisions)
+                ExamCollisionDetails(collisions)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp),
@@ -788,23 +799,7 @@ internal fun ExamCard(
                     )
                 }
             }
-            if (collisions.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = if (collisions.size == 1) {
-                            "Kollision mit ${collisionSourceLabel(collisions.first().source)}"
-                        } else {
-                            "${collisions.size} Kollisionen"
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
+            ExamCollisionLabel(collisions)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -837,7 +832,7 @@ internal fun ExamCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Delete,
-                        contentDescription = "Prüfung «${presentation.title}» löschen"
+                        contentDescription = examDeleteDescription(exam, presentation)
                     )
                 }
             }
@@ -902,20 +897,44 @@ internal fun ExamCard(
                 }
             }
 
-            if (collisions.isNotEmpty()) {
-                collisions.take(2).forEach { collision ->
-                    val source = collisionSourceLabel(collision.source)
-                    Text(
-                        text = "Kollision $source: ${collision.sourceTitle}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+            ExamCollisionDetails(collisions)
         }
     }
 }
 
+
+@Composable
+private fun ExamCollisionLabel(collisions: List<ExamCollision>) {
+    if (collisions.isEmpty()) return
+
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = if (collisions.size == 1) {
+                "Kollision mit ${collisionSourceLabel(collisions.first().source)}"
+            } else {
+                "${collisions.size} Kollisionen"
+            },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer
+        )
+    }
+}
+
+@Composable
+private fun ExamCollisionDetails(collisions: List<ExamCollision>) {
+    collisions.take(2).forEach { collision ->
+        val source = collisionSourceLabel(collision.source)
+        Text(
+            text = "Kollision $source: ${collision.sourceTitle}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+}
 
 private fun collisionSourceLabel(source: CollisionSource): String {
     return when (source) {
