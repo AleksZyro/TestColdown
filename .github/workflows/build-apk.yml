@@ -47,9 +47,98 @@ jobs:
             exit 1
           fi
 
+      - name: Verify and package the debug APK
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:?Missing Android SDK}/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n 1)"
+          if [ ! -x "$signer" ]; then
+            echo "apksigner was not found in the Android build tools." >&2
+            exit 1
+          fi
+
+          aapt2="$(dirname "$signer")/aapt2"
+          if [ ! -x "$aapt2" ]; then
+            echo "aapt2 was not found beside apksigner in the Android build tools." >&2
+            exit 1
+          fi
+
+          mkdir -p debug-package
+          cp -- "$APK_PATH" debug-package/app-debug.apk
+          cp -- docs/debug-apk-verification.md debug-package/README.md
+          "$signer" verify --verbose --print-certs debug-package/app-debug.apk > debug-package/SIGNATURE.txt
+          apk_package_line="$("$aapt2" dump badging debug-package/app-debug.apk | sed -n '/^package: /p')"
+          apk_package_pattern="^package: name='([A-Za-z0-9_.]+)' versionCode='([0-9]+)' versionName='([^']+)'( |$)"
+          if [[ ! "$apk_package_line" =~ $apk_package_pattern ]]; then
+            echo "Could not read the debug APK application ID and version." >&2
+            exit 1
+          fi
+          application_id="${BASH_REMATCH[1]}"
+          version_code="${BASH_REMATCH[2]}"
+          version_name="${BASH_REMATCH[3]}"
+          if [ "$application_id" != "com.andrin.examcountdown" ]; then
+            echo "Unexpected application ID in the ordinary debug APK." >&2
+            exit 1
+          fi
+          (
+            cd debug-package
+            sha256sum app-debug.apk > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          {
+            printf 'variant=debug\ncheckout_commit=%s\n' "$(git rev-parse HEAD)"
+            printf 'application_id=%s\nversion_code=%s\nversion_name=%s\n' "$application_id" "$version_code" "$version_name"
+            printf 'pull_request_head=%s\nworkflow_run_id=%s\n' "$PR_HEAD_SHA" "$GITHUB_RUN_ID"
+          } > debug-package/BUILD-INFO.txt
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ExamCountdown-debug-apk
-          path: ${{ env.APK_PATH }}
+          path: debug-package/
           if-no-files-found: error
+
+  smoke-debug-apk:
+    needs: build-debug-apk
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'ci/debug-apk-provenance' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out smoke script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the exact debug APK from this run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ExamCountdown-debug-apk
+          path: debug-package
+      - name: Prepare a disposable Android 14 emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          sdkmanager="$(find "${ANDROID_HOME:?Missing Android SDK}/cmdline-tools" -maxdepth 4 -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [[ ! -x "$sdkmanager" ]]; then
+            echo "Android SDK command-line tools were not found." >&2
+            exit 1
+          fi
+          avdmanager="$(dirname "$sdkmanager")/avdmanager"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/testcoldown-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          "$sdkmanager" --install 'emulator' 'system-images;android-34;google_apis;x86_64'
+          printf 'no\n' | "$avdmanager" create avd --force --name testcoldown-ci --path "$ANDROID_AVD_HOME/testcoldown-ci.avd" --package 'system-images;android-34;google_apis;x86_64'
+          available="$("$ANDROID_HOME/emulator/emulator" -list-avds)"
+          grep -Fx testcoldown-ci <<< "$available"
+      - name: Install and start the verified APK
+        run: bash scripts/verify-debug-apk-emulator.sh debug-package
+      - name: Upload synthetic emulator evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ExamCountdown-android-smoke
+          path: android-smoke-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 14

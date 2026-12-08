@@ -71,7 +71,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import com.andrin.examcountdown.ui.AppFilterChip as FilterChip
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1152,6 +1151,17 @@ fun ExamCountdownScreen(
                                     }
                                 },
                                 actions = {
+                                    if (selectedTab == HomeTab.EXAMS) {
+                                        FilledTonalIconButton(
+                                            onClick = { showAddDialog = true },
+                                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                                containerColor = scheme.primaryContainer,
+                                                contentColor = scheme.onPrimaryContainer
+                                            )
+                                        ) {
+                                            Icon(Icons.Outlined.Add, contentDescription = "Neue Prüfung")
+                                        }
+                                    }
                                     if (selectedTab != HomeTab.GRADES && selectedTab != HomeTab.SETTINGS) {
                                         FilledTonalIconButton(
                                             enabled = !isSyncingIcal,
@@ -1206,18 +1216,6 @@ fun ExamCountdownScreen(
                 selectedTab = selectedTab,
                 onTabSelected = selectTab
             )
-        },
-        floatingActionButton = {
-            if (selectedTab == HomeTab.EXAMS) {
-                ExtendedFloatingActionButton(
-                    text = { Text("Neue Prüfung") },
-                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    onClick = { showAddDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    shape = MaterialTheme.shapes.large
-                )
-            }
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { paddingValues ->
