@@ -4,12 +4,9 @@ import com.andrin.examcountdown.model.TimetableLesson
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -177,11 +174,11 @@ class TimetableIcalImporter {
                     val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
                         "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "SUMMARY" -> summary = decodeIcalText(value)
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> location = decodeIcalText(value)
                         "DTSTART" -> startsAt = parseDateTime(
                             value = value,
                             tzid = params["TZID"],
@@ -446,34 +443,8 @@ class TimetableIcalImporter {
             }.getOrNull()
         }
 
-        if (value.endsWith("Z")) {
-            val utcFormatter = DateTimeFormatterBuilder()
-                .appendPattern("yyyyMMdd'T'HHmm")
-                .optionalStart().appendPattern("ss").optionalEnd()
-                .appendLiteral('Z')
-                .toFormatter(Locale.ROOT)
-
-            return runCatching {
-                val localDateTime = LocalDateTime.parse(value, utcFormatter)
-                ParsedDateTime(
-                    epochMillis = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
-                    isDateOnly = false
-                )
-            }.getOrNull()
-        }
-
-        val localFormatter = DateTimeFormatterBuilder()
-            .appendPattern("yyyyMMdd'T'HHmm")
-            .optionalStart().appendPattern("ss").optionalEnd()
-            .toFormatter(Locale.ROOT)
-
-        return runCatching {
-            val localDateTime = LocalDateTime.parse(value, localFormatter)
-            ParsedDateTime(
-                epochMillis = localDateTime.atZone(resolveZone(tzid)).toInstant().toEpochMilli(),
-                isDateOnly = false
-            )
-        }.getOrNull()
+        return parseIcalTimedMillis(value) { resolveZone(tzid) }
+            ?.let { ParsedDateTime(it, isDateOnly = false) }
     }
 
     private fun parseDuration(value: String): Long? {
@@ -485,13 +456,4 @@ class TimetableIcalImporter {
         return runCatching { ZoneId.of(tzid) }.getOrDefault(schoolZone)
     }
 
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
-    }
 }

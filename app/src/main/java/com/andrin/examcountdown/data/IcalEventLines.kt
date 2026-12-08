@@ -29,6 +29,35 @@ internal fun directIcalEventLines(lines: Iterable<String>): Sequence<String> = s
     }
 }
 
+// Recognise schedule-affecting recurrence rules during a connection preview,
+// without expanding dates or treating an already supplied occurrence as missing.
+internal fun containsUnexpandedIcalRecurrences(lines: Iterable<String>): Boolean {
+    var active = false
+    var rule = false
+    var cancelled = false
+    for (line in directIcalEventLines(lines)) {
+        when (line) {
+            "BEGIN:VEVENT" -> {
+                active = true
+                rule = false
+                cancelled = false
+            }
+            "END:VEVENT" -> {
+                if (active && rule && !cancelled) return true
+                active = false
+            }
+            else -> if (active) {
+                val field = parseIcalContentLine(line) ?: continue
+                when (field.key) {
+                    "RRULE", "RDATE", "EXDATE", "EXRULE" -> rule = rule || field.value.isNotBlank()
+                    "STATUS" -> cancelled = cancelled || field.value.trim().equals("CANCELLED", ignoreCase = true)
+                }
+            }
+        }
+    }
+    return false
+}
+
 private data class IcalEventRevision(
     val lines: List<String>,
     val uid: String?,
@@ -150,3 +179,37 @@ private fun findUnquotedSeparator(text: String, separator: Char, from: Int = 0):
     }
     return -1
 }
+
+// RFC 5545 §3.3.11: consume an escaped backslash as a single pair before
+// looking for a later escape. Keep unknown pairs literally for older feeds.
+internal fun decodeIcalText(value: String): String = buildString(value.length) {
+    var index = 0
+    while (index < value.length) {
+        val ch = value[index++]
+        if (ch != '\\' || index == value.length) {
+            append(ch)
+            continue
+        }
+        val escaped = when (value[index]) {
+            'n', 'N' -> '\n'
+            '\\', ',', ';' -> value[index]
+            else -> null
+        }
+        if (escaped == null) {
+            append(ch)
+        } else {
+            append(escaped)
+            index++
+        }
+    }
+}.trim()
+
+// Preserve IDs for existing records and reminders, including older feeds
+// whose missing UID was replaced with a seed containing title and location.
+internal fun legacyIcalIdentityText(value: String): String =
+    value.replace("\\n", "\n")
+        .replace("\\N", "\n")
+        .replace("\\,", ",")
+        .replace("\\;", ";")
+        .replace("\\\\", "\\")
+        .trim()
