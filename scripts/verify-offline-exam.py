@@ -100,18 +100,46 @@ def screenshot(path):
         subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=png, check=True, timeout=20)
 
 
+def visible_bounds(node):
+    points = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(points) == 4 and points[2] > points[0] and points[3] > points[1]:
+        return points
+    return None
+
+
 def large_text_overview(root):
     exam = text_node(root, TITLE)
     add = text_node(root, "Neue Prüfung")
     if exam is None or add is None:
         return None
-    boxes = [tuple(map(int, re.findall(r"\d+", node.get("bounds", "")))) for node in (exam, add)]
-    if any(len(box) != 4 or box[2] <= box[0] or box[3] <= box[1] for box in boxes):
+    boxes = [visible_bounds(node) for node in (exam, add)]
+    if any(box is None for box in boxes):
         return None
     (ex0, ey0, ex1, ey1), (ax0, ay0, ax1, ay1) = boxes
     if ex0 < ax1 and ax0 < ex1 and ey0 < ay1 and ay0 < ey1:
         return None
     return add
+
+
+def scroll_to_large_text_overview(root):
+    add = large_text_overview(root)
+    if add is not None or text_node(root, TITLE) is not None:
+        return add
+
+    # At 200% font scale the search and filter controls may take up the first
+    # viewport. Scroll only within the app's visible list and re-read the tree.
+    viewports = [
+        box for node in root.iter("node")
+        if node.get("package") == PKG and node.get("scrollable") == "true"
+        if (box := visible_bounds(node)) is not None
+    ]
+    if viewports:
+        x0, y0, x1, y1 = max(viewports, key=lambda box: (box[2] - box[0]) * (box[3] - box[1]))
+        x = str((x0 + x1) // 2)
+        height = y1 - y0
+        adb("shell", "input", "swipe", x, str(y0 + height * 4 // 5),
+            x, str(y0 + height // 4), "350")
+    return None
 
 
 def main():
@@ -138,7 +166,7 @@ def main():
     if adb("shell", "settings", "get", "system", "font_scale").strip() != "2.0":
         raise RuntimeError("The emulator did not accept the maximum text size")
     restart()
-    add = wait_for(large_text_overview, "the saved exam and a usable Add action at maximum text size")
+    add = wait_for(scroll_to_large_text_overview, "the saved exam and a usable Add action at maximum text size")
     screenshot(output / "testcoldown-max-text.png")
     tap(add)
     wait_for(
