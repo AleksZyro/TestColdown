@@ -12,6 +12,39 @@ class PlanStudySessionsUseCaseTest {
     private val zone = ZoneId.of("Europe/Zurich")
 
     @Test
+    fun excludesAnOvernightSessionThatWouldContinueAfterTheExamStarts() {
+        val now = ZonedDateTime.of(2027, 1, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val exam = ZonedDateTime.of(2027, 1, 5, 1, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val useCase = PlanStudySessionsUseCase(nowProvider = { now })
+        val params = PlanStudySessionsUseCase.Params(
+            subject = "MAT", examTitle = "Prüfung", examLocation = null, examStartsAtMillis = exam,
+            startWeeksBefore = 1, durationMinutes = 180, targetSessions = 2,
+            weekdays = setOf(DayOfWeek.MONDAY), startMinutesOfDay = 23 * 60, schoolZone = zone
+        )
+
+        assertTrue(useCase(params).isEmpty())
+        assertEquals(exam, useCase(params.copy(durationMinutes = 120)).single().endsAtEpochMillis)
+    }
+
+    @Test
+    fun skipsTheNonexistentSpringTimeInsteadOfMovingTheSessionAnHourLater() {
+        val now = ZonedDateTime.of(2027, 3, 27, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val exam = ZonedDateTime.of(2027, 4, 5, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val useCase = PlanStudySessionsUseCase(nowProvider = { now })
+        val sessions = useCase(PlanStudySessionsUseCase.Params(
+            subject = null, examTitle = "Prüfung", examLocation = null,
+            examStartsAtMillis = exam, startWeeksBefore = 2, durationMinutes = 30, targetSessions = 2,
+            weekdays = setOf(DayOfWeek.SUNDAY), startMinutesOfDay = 2 * 60 + 30, schoolZone = zone
+        ))
+
+        val visible = ZonedDateTime.ofInstant(Instant.ofEpochMilli(sessions.single().startsAtEpochMillis), zone)
+        assertEquals(4, visible.monthValue)
+        assertEquals(4, visible.dayOfMonth)
+        assertEquals(2, visible.hour)
+        assertEquals(30, visible.minute)
+    }
+
+    @Test
     fun createsSessionsWithWeekdayFilterAndTargetCount() {
         val now = ZonedDateTime.of(2026, 2, 1, 0, 0, 0, 0, zone).toInstant().toEpochMilli()
         val exam = ZonedDateTime.of(2026, 2, 25, 10, 0, 0, 0, zone).toInstant().toEpochMilli()

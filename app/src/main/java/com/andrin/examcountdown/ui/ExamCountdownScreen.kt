@@ -140,6 +140,7 @@ import com.andrin.examcountdown.data.PreparedBackupRestore
 import com.andrin.examcountdown.data.readBackupDocument
 import com.andrin.examcountdown.data.writeDocumentData
 import com.andrin.examcountdown.data.writeDocumentText
+import com.andrin.examcountdown.data.previewStudyCalendar
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.isManual
@@ -616,7 +617,7 @@ fun ExamCountdownScreen(
     if (showAddDialog) {
         AddExamDialog(
             onDismiss = { showAddDialog = false },
-            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions ->
+            onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, studySessions, onSaved ->
                 viewModel.addExam(
                     subject = subject,
                     title = title,
@@ -625,7 +626,10 @@ fun ExamCountdownScreen(
                     reminderAtMillis = reminderAtMillis,
                     reminderLeadTimesMinutes = reminderLeadTimes,
                     studySessions = studySessions,
-                    onSaved = { savedExamNoticeId = it }
+                    onSaved = { examId ->
+                        savedExamNoticeId = examId ?: savedExamNoticeId
+                        onSaved(examId != null)
+                    }
                 )
             }
         )
@@ -635,27 +639,14 @@ fun ExamCountdownScreen(
     if (editingExam != null) {
         key(editingExam.id) {
             val original = remember { editingExam }
-            var saving by remember { mutableStateOf(false) }
-            var saveError by remember { mutableStateOf<String?>(null) }
             AddExamDialog(
                 existingExam = original,
-                saving = saving,
-                saveError = saveError,
                 onDismiss = { editingExamId = null },
-                onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, _ ->
-                    saving = true
-                    saveError = null
+                onSave = { subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes, _, onSaved ->
                     val updated = editedManualExam(
                         original, subject, title, location, examMillis, reminderAtMillis, reminderLeadTimes
                     )
-                    viewModel.editExam(original, updated) { saved ->
-                        saving = false
-                        if (saved) {
-                            if (editingExamId == original.id) editingExamId = null
-                        } else {
-                            saveError = "Nicht gespeichert. Prüfe die Prüfungsliste und öffne den Eintrag erneut."
-                        }
-                    }
+                    viewModel.editExam(original, updated, onSaved)
                 }
             )
         }
@@ -667,19 +658,26 @@ fun ExamCountdownScreen(
         PlanExamStudySessionsDialog(
             exam = activeStudyPlanExam,
             presentation = activeStudyPlanPresentation,
+            calendarEvents = agendaTabUiState.events,
             onDismiss = {
                 studyPlanExam = null
                 studyPlanExamPresentation = null
             },
-            onSaveSessions = { sessions ->
-                viewModel.addCustomEvents(sessions)
-                scope.launch {
-                    snackbarHostState.showSnackbar(
-                        if (sessions.size == 1) "1 Lern-Session erstellt." else "${sessions.size} Lern-Sessions erstellt."
-                    )
+            onSaveSessions = { sessions, onSaved ->
+                viewModel.saveStudySessions(activeStudyPlanExam.id, sessions) { added ->
+                    onSaved(added != null)
+                    if (added != null) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                when (added) {
+                                    0 -> "Diese Lern-Sessions stehen schon im Kalender."
+                                    1 -> "1 Lern-Session erstellt."
+                                    else -> "$added Lern-Sessions erstellt."
+                                }
+                            )
+                        }
+                    }
                 }
-                studyPlanExam = null
-                studyPlanExamPresentation = null
             }
         )
     }
@@ -1656,8 +1654,9 @@ private fun AppUnlockDialog(
 private fun PlanExamStudySessionsDialog(
     exam: Exam,
     presentation: ExamPresentation,
+    calendarEvents: List<SchoolEvent>,
     onDismiss: () -> Unit,
-    onSaveSessions: (List<SchoolEvent>) -> Unit
+    onSaveSessions: (List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
@@ -1669,6 +1668,8 @@ private fun PlanExamStudySessionsDialog(
     var studyWeekdayValuesRaw by rememberSaveable(storageKey) { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable(storageKey) { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable(storageKey) { mutableStateOf<String?>(null) }
+    val saveState = remember(storageKey) { StudyPlanSaveState() }
+    val saving = saveState.saving
 
     val studyDurationPreview = studyDurationMinutesRaw.toIntOrNull()
     val studyStartWeeksPreview = studyStartWeeksBeforeRaw.toIntOrNull()
@@ -1683,7 +1684,7 @@ private fun PlanExamStudySessionsDialog(
             .map { DayOfWeek.of(it) }
     }
 
-    val studyPreviewCount = remember(
+    val studyPreview = remember(
         presentation.subject,
         presentation.title,
         exam.location,
@@ -1713,12 +1714,17 @@ private fun PlanExamStudySessionsDialog(
                 weekdays = selectedStudyWeekdays.toSet(),
                 startMinutesOfDay = studyStartMinutesOfDay,
                 schoolZone = schoolZone
-            ).size
+            )
         }
     }
 
+    val calendarPreview = remember(exam.id, studyPreview, calendarEvents) {
+        studyPreview?.let { previewStudyCalendar(exam.id, it, calendarEvents) }
+    }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
+        properties = DialogProperties(dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         title = { Text("Lern-Sessions planen") },
         text = {
             Column(
@@ -1727,6 +1733,7 @@ private fun PlanExamStudySessionsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                StudyPlanSaveError(saveState.failed)
                 Text(
                     text = presentation.title,
                     style = MaterialTheme.typography.titleSmall,
@@ -1739,6 +1746,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyStartWeeksBeforeRaw,
                     onValueChange = {
                         studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -1750,6 +1758,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studyDurationMinutesRaw,
                     onValueChange = {
                         studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -1761,6 +1770,7 @@ private fun PlanExamStudySessionsDialog(
                 )
 
                 AppTextField(
+                    enabled = !saving,
                     value = studySessionCountRaw,
                     onValueChange = {
                         studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -1785,6 +1795,7 @@ private fun PlanExamStudySessionsDialog(
                     studyWeekdayOptions().forEach { option ->
                         val isSelected = option.dayOfWeek in selectedStudyWeekdays
                         FilterChip(
+                            enabled = !saving,
                             selected = isSelected,
                             onClick = {
                                 val nextValues = selectedStudyWeekdays
@@ -1806,6 +1817,7 @@ private fun PlanExamStudySessionsDialog(
                 }
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openTimePicker(
                             context = context,
@@ -1818,17 +1830,18 @@ private fun PlanExamStudySessionsDialog(
                     Text("Session-Uhrzeit: ${formatMinutesOfDay(studyStartMinutesOfDay)}")
                 }
 
-                val previewText = when {
-                    studyPreviewCount == null -> null
-                    studyPreviewCount == 0 -> "Aktuell würden keine Lern-Sessions vor der Prüfung entstehen."
-                    studyPreviewCount == 1 -> "Es wird 1 Lern-Session erstellt."
-                    studySessionCountPreview != null && studyPreviewCount < studySessionCountPreview ->
-                        "Es passen nur $studyPreviewCount von ${studySessionCountPreview} Sessions in den Zeitraum."
-                    else -> "Es werden $studyPreviewCount Lern-Sessions erstellt."
-                }
+                val previewText = studyPlanPreviewMessage(studyPreview?.size, studySessionCountPreview, calendarPreview?.newCount)
                 previewText?.let { message ->
                     Text(
                         text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                studyPlanLegacyOverlapMessage(calendarPreview?.possibleLegacyOverlapCount ?: 0)?.let { warning ->
+                    Text(
+                        text = warning,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1844,8 +1857,10 @@ private fun PlanExamStudySessionsDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            StudyPlanSaveButton(
+                saving = saving,
                 onClick = {
+                    if (saveState.saving) return@StudyPlanSaveButton
                     val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                     val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
                     val targetSessions = studySessionCountRaw.toIntOrNull()
@@ -1861,19 +1876,19 @@ private fun PlanExamStudySessionsDialog(
                     when {
                         startWeeksBefore == null || startWeeksBefore !in 1..26 -> {
                             studyValidationError = "Bitte 1 bis 26 Wochen wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         durationMinutes == null || durationMinutes !in 15..240 -> {
                             studyValidationError = "Bitte 15 bis 240 Minuten wählen."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         targetSessions == null || targetSessions !in 1..400 -> {
                             studyValidationError = "Anzahl Sessions: bitte 1 bis 400."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         selectedWeekdays.isEmpty() -> {
                             studyValidationError = "Wähle mindestens einen Wochentag."
-                            return@TextButton
+                            return@StudyPlanSaveButton
                         }
                         else -> {
                             val sessions = buildExamStudySessions(
@@ -1890,24 +1905,21 @@ private fun PlanExamStudySessionsDialog(
                             )
                             if (sessions.isEmpty()) {
                                 studyValidationError = "Keine Lern-Sessions vor der Prüfung möglich. Prüfe Tage/Uhrzeit."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             if (sessions.size < targetSessions) {
                                 studyValidationError = "Es passen nur ${sessions.size} von $targetSessions Sessions bis zur Prüfung."
-                                return@TextButton
+                                return@StudyPlanSaveButton
                             }
                             studyValidationError = null
-                            onSaveSessions(sessions)
-                            onDismiss()
+                            saveState.save(sessions, onSaveSessions, onDismiss)
                         }
                     }
                 }
-            ) {
-                Text("Erstellen")
-            }
+            )
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(enabled = !saving, onClick = onDismiss) {
                 Text("Abbrechen")
             }
         }
@@ -1917,10 +1929,8 @@ private fun PlanExamStudySessionsDialog(
 @Composable
 private fun AddExamDialog(
     existingExam: Exam? = null,
-    saving: Boolean = false,
-    saveError: String? = null,
     onDismiss: () -> Unit,
-    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>) -> Unit
+    onSave: (String?, String, String?, Long, Long?, List<Long>, List<SchoolEvent>, (Boolean) -> Unit) -> Unit
 ) {
     val context = LocalContext.current
     val schoolZone = remember { ZoneId.of("Europe/Zurich") }
@@ -1951,6 +1961,9 @@ private fun AddExamDialog(
     var studyWeekdayValuesRaw by rememberSaveable { mutableStateOf("1,2,3,7") }
     var studyStartMinutesOfDay by rememberSaveable { mutableIntStateOf(17 * 60) }
     var studyValidationError by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var saveFailed by rememberSaveable { mutableStateOf(false) }
+
 
     val quickLeadTimes = remember(quickLeadTimesRaw, existingExam) {
         if (existingExam != null) {
@@ -2029,6 +2042,7 @@ private fun AddExamDialog(
     val titleFirst = landscape && configuration.screenHeightDp < 400
     val titleField: @Composable () -> Unit = {
         AppTextField(
+            enabled = !saving,
             value = title,
             onValueChange = { title = it },
             label = { Text(if (titleFirst && existingExam == null) "Titel der neuen Prüfung" else "Titel / Prüfung") },
@@ -2040,7 +2054,7 @@ private fun AddExamDialog(
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
-        properties = DialogProperties(usePlatformDefaultWidth = !landscape),
+        properties = DialogProperties(usePlatformDefaultWidth = !landscape, dismissOnBackPress = !saving, dismissOnClickOutside = !saving),
         // The compact view names the action on its first field instead of taking another row.
         // Its layout does not depend on keyboard visibility or stale window insets.
         title = if (titleFirst && existingExam == null) null else dialogHeading,
@@ -2052,7 +2066,16 @@ private fun AddExamDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (titleFirst) titleField()
+                if (saveFailed) {
+                    Text(
+                        text = if (existingExam == null) "Nicht gespeichert. Versuche es erneut."
+                            else "Nicht gespeichert. Prüfe die Prüfungsliste und öffne den Eintrag erneut.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 AppTextField(
+                    enabled = !saving,
                     value = subject,
                     onValueChange = { subject = it },
                     label = { Text("Fach (optional)") },
@@ -2063,6 +2086,7 @@ private fun AddExamDialog(
                 if (!titleFirst) titleField()
 
                 AppTextField(
+                    enabled = !saving,
                     value = location,
                     onValueChange = { location = it },
                     label = { Text("Ort (optional)") },
@@ -2071,6 +2095,7 @@ private fun AddExamDialog(
                 )
 
                 OutlinedButton(
+                    enabled = !saving,
                     onClick = {
                         openDateTimePicker(
                             context = context,
@@ -2106,6 +2131,7 @@ private fun AddExamDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                     Switch(
+                        enabled = !saving,
                         checked = reminderEnabled,
                         onCheckedChange = { checked -> reminderEnabled = checked }
                     )
@@ -2130,6 +2156,7 @@ private fun AddExamDialog(
                         quickOptions.forEach { option ->
                             val isSelected = option.first in quickLeadTimes
                             FilterChip(
+                                enabled = !saving,
                                 selected = isSelected,
                                 onClick = {
                                     val next = if (isSelected) quickLeadTimes - option.first
@@ -2159,6 +2186,7 @@ private fun AddExamDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Switch(
+                            enabled = !saving,
                             checked = exactReminderEnabled,
                             onCheckedChange = { checked -> exactReminderEnabled = checked }
                         )
@@ -2167,6 +2195,7 @@ private fun AddExamDialog(
 
                 if (reminderEnabled && exactReminderEnabled) {
                     OutlinedButton(
+                        enabled = !saving,
                         onClick = {
                             openDateTimePicker(
                                 context = context,
@@ -2188,7 +2217,7 @@ private fun AddExamDialog(
                     }
                 }
 
-                (reminderValidationError ?: saveError)?.let { error ->
+                reminderValidationError?.let { error ->
                     Text(
                         text = error,
                         color = MaterialTheme.colorScheme.error,
@@ -2220,6 +2249,7 @@ private fun AddExamDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Switch(
+                                enabled = !saving,
                                 checked = studyPlanEnabled,
                                 onCheckedChange = { checked ->
                                     studyPlanEnabled = checked
@@ -2232,6 +2262,7 @@ private fun AddExamDialog(
 
                         if (studyPlanEnabled) {
                             AppTextField(
+                                enabled = !saving,
                                 value = studyStartWeeksBeforeRaw,
                                 onValueChange = {
                                     studyStartWeeksBeforeRaw = it.filter(Char::isDigit).take(2)
@@ -2243,6 +2274,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studyDurationMinutesRaw,
                                 onValueChange = {
                                     studyDurationMinutesRaw = it.filter(Char::isDigit).take(3)
@@ -2254,6 +2286,7 @@ private fun AddExamDialog(
                             )
 
                             AppTextField(
+                                enabled = !saving,
                                 value = studySessionCountRaw,
                                 onValueChange = {
                                     studySessionCountRaw = it.filter(Char::isDigit).take(3)
@@ -2278,6 +2311,7 @@ private fun AddExamDialog(
                                 studyWeekdayOptions().forEach { option ->
                                     val isSelected = option.dayOfWeek in selectedStudyWeekdays
                                     FilterChip(
+                                        enabled = !saving,
                                         selected = isSelected,
                                         onClick = {
                                             val nextValues = selectedStudyWeekdays
@@ -2299,6 +2333,7 @@ private fun AddExamDialog(
                             }
 
                             OutlinedButton(
+                                enabled = !saving,
                                 onClick = {
                                     openTimePicker(
                                         context = context,
@@ -2343,6 +2378,7 @@ private fun AddExamDialog(
             TextButton(
                 enabled = !saving && title.isNotBlank() && reminderValidationError == null,
                 onClick = {
+                    if (saving) return@TextButton
                     val generatedStudySessions = if (studyPlanEnabled) {
                         val startWeeksBefore = studyStartWeeksBeforeRaw.toIntOrNull()
                         val durationMinutes = studyDurationMinutesRaw.toIntOrNull()
@@ -2401,6 +2437,8 @@ private fun AddExamDialog(
                         emptyList()
                     }
 
+                    saveFailed = false
+                    saving = true
                     onSave(
                         subject.ifBlank { null },
                         title,
@@ -2409,11 +2447,13 @@ private fun AddExamDialog(
                         if (reminderEnabled && exactReminderEnabled) selectedReminderMillis else null,
                         if (reminderEnabled) selectedLeadTimes else emptyList(),
                         generatedStudySessions
-                    )
-                    if (existingExam == null) onDismiss()
+                    ) { saved ->
+                        saving = false
+                        if (saved) onDismiss() else saveFailed = true
+                    }
                 }
             ) {
-                Text("Speichern")
+                Text(if (saving) "Wird gespeichert …" else "Speichern")
             }
         },
         dismissButton = {

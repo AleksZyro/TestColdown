@@ -48,11 +48,20 @@ internal class ExamSnapshotStore(
                 .sortedByDescending { it.changedAtEpochMillis }
         }
 
-    suspend fun addExam(exam: Exam) {
-        updateExams { current ->
-            (current + exam)
+    suspend fun addExam(exam: Exam, studySessions: List<SchoolEvent> = emptyList()) {
+        dataStore.edit { preferences ->
+            val exams = (decodeExams(preferences[examsKey]) + exam)
                 .distinctBy { it.id }
                 .sortedBy { it.startsAtEpochMillis }
+            val examsJson = json.encodeToString(exams)
+            if (preferences[examsKey] != examsJson) preferences[examsKey] = examsJson
+            if (studySessions.isNotEmpty()) {
+                val events = (decodeEvents(preferences[eventsKey]) + scopeStudySessions(exam.id, studySessions))
+                    .distinctBy { it.id }
+                    .sortedBy { it.startsAtEpochMillis }
+                val eventsJson = json.encodeToString(events)
+                if (preferences[eventsKey] != eventsJson) preferences[eventsKey] = eventsJson
+            }
         }
     }
 
@@ -139,6 +148,22 @@ internal class ExamSnapshotStore(
                 preferences[eventsKey] = updatedJson
             }
         }
+    }
+
+    suspend fun addStudySessions(examId: String, events: List<SchoolEvent>): Int {
+        val scoped = scopeStudySessions(examId, events)
+        if (scoped.isEmpty()) return 0
+        var added = 0
+        dataStore.edit { preferences ->
+            val current = decodeEvents(preferences[eventsKey])
+            val existingIds = current.mapTo(HashSet()) { it.id }
+            val newEvents = scoped.filterNot { it.id in existingIds }
+            added = newEvents.size
+            if (newEvents.isNotEmpty()) {
+                preferences[eventsKey] = json.encodeToString((current + newEvents).sortedBy { it.startsAtEpochMillis })
+            }
+        }
+        return added
     }
 
     suspend fun addCustomEvents(events: List<SchoolEvent>) {
