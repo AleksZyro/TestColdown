@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.andrin.examcountdown.ui.StudyWorldHeader
 import com.andrin.examcountdown.ui.StudyScene
 import com.andrin.examcountdown.ui.AppTextField
@@ -88,6 +94,19 @@ internal enum class TimetableFilter(val title: String) {
     ONLY_ROOM_CHANGED("Raumwechsel")
 }
 
+internal data class TimetableLessonInterval(
+    val startsAtEpochMillis: Long,
+    val endsAtEpochMillis: Long
+) {
+    fun isActiveAt(nowMillis: Long): Boolean = nowMillis in startsAtEpochMillis until endsAtEpochMillis
+}
+
+internal data class TimetableLiveLesson(
+    val title: String,
+    val location: String?,
+    val interval: TimetableLessonInterval
+)
+
 internal data class TimetableLessonBlock(
     val id: String,
     val title: String,
@@ -98,7 +117,8 @@ internal data class TimetableLessonBlock(
     val isMoved: Boolean,
     val isLocationChanged: Boolean,
     val isCancelledSlot: Boolean,
-    val lessonCount: Int
+    val lessonCount: Int,
+    val intervals: List<TimetableLessonInterval> = listOf(TimetableLessonInterval(startsAtEpochMillis, endsAtEpochMillis))
 )
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
@@ -153,13 +173,36 @@ fun TimetableTabContent(
     val mergedLessons = remember(lessonsWithCancelledSlots) {
         mergeConsecutiveLessons(lessonsWithCancelledSlots)
     }
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    val filteredLessons = remember(mergedLessons, selectedFilter, query) {
+    val schoolZone = SchoolTime.schoolZone
+    val boundaries = remember(mergedLessons) {
+        mergedLessons.asSequence()
+            .filterNot { it.isCancelledSlot }
+            .flatMap { it.intervals.asSequence() }
+            .flatMap { sequenceOf(it.startsAtEpochMillis, it.endsAtEpochMillis) }
+            .distinct().sorted().toList()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val nowMillis by produceState(SchoolTime.nowMillis(), boundaries, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val current = SchoolTime.nowMillis()
+                value = current
+                val nextMidnight = Instant.ofEpochMilli(current).atZone(schoolZone)
+                    .toLocalDate().plusDays(1).atStartOfDay(schoolZone).toInstant().toEpochMilli()
+                val nextLessonBoundary = boundaries.firstOrNull { it > current } ?: nextMidnight
+                // Refresh at transitions, but also re-read the wall clock periodically.
+                delay((minOf(nextLessonBoundary, nextMidnight) - current).coerceIn(1L, 60_000L))
+            }
+        }
+    }
+    val today = remember(nowMillis) { Instant.ofEpochMilli(nowMillis).atZone(schoolZone).toLocalDate() }
+    val filteredLessons = remember(mergedLessons, selectedFilter, query, today) {
         filterTimetableBlocks(
             lessons = mergedLessons,
             filter = selectedFilter,
             schoolZone = schoolZone,
-            query = query
+            query = query,
+            today = today
         )
     }
     val grouped = remember(filteredLessons) {
@@ -171,8 +214,7 @@ fun TimetableTabContent(
             }
             .toSortedMap()
     }
-    val todayChanges = remember(changes) {
-        val today = LocalDate.now(schoolZone)
+    val todayChanges = remember(changes, today) {
         changes.filter { entry ->
             Instant.ofEpochMilli(entry.changedAtEpochMillis)
                 .atZone(schoolZone)
@@ -180,18 +222,24 @@ fun TimetableTabContent(
                 entry.changeType != TimetableChangeType.ADDED
         }
     }
-    val nowMillis = SchoolTime.nowMillis()
-    val activeLesson = remember(filteredLessons, nowMillis) {
-        filteredLessons.firstOrNull { lesson ->
-            !lesson.isCancelledSlot &&
-                nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
-        }
+    // A compact card can contain a break. The live overview uses individual lessons.
+    val visibleLiveLessons = remember(filteredLessons) {
+        filteredLessons.asSequence()
+            .filterNot { it.isCancelledSlot }
+            .flatMap { block ->
+                block.intervals.asSequence().map { TimetableLiveLesson(block.title, block.location, it) }
+            }
+            .distinct()
+            .sortedBy { it.interval.startsAtEpochMillis }
+            .toList()
     }
-    val upcomingLesson = remember(filteredLessons, nowMillis) {
-        filteredLessons.firstOrNull { lesson ->
-            !lesson.isCancelledSlot &&
-                lesson.startsAtEpochMillis > nowMillis
-        }
+    val activeLessons = remember(visibleLiveLessons, nowMillis) {
+        visibleLiveLessons.filter { it.interval.isActiveAt(nowMillis) }
+    }
+    val upcomingLessons = remember(visibleLiveLessons, nowMillis) {
+        val future = visibleLiveLessons.asSequence().dropWhile { it.interval.startsAtEpochMillis <= nowMillis }
+        val nextStart = future.firstOrNull()?.interval?.startsAtEpochMillis
+        future.takeWhile { it.interval.startsAtEpochMillis == nextStart }.toList()
     }
 
     LazyColumn(
@@ -287,8 +335,8 @@ fun TimetableTabContent(
         if (viewMode == TimetableViewMode.WEEK) {
             item(key = "now-next-lesson") {
                 TimetableNowNextCard(
-                    activeLesson = activeLesson,
-                    upcomingLesson = upcomingLesson
+                    activeLessons = activeLessons,
+                    upcomingLessons = upcomingLessons
                 )
             }
         }
@@ -297,6 +345,7 @@ fun TimetableTabContent(
             item(key = "week-grid") {
                 TimetableWeekGrid(
                     groupedLessons = grouped,
+                    today = today,
                     weekOffset = weekOffset,
                     onWeekOffsetChange = { weekOffset = it }
                 )
@@ -332,7 +381,11 @@ fun TimetableTabContent(
                 }
 
                 items(items = dayLessons, key = { it.id }) { lesson ->
-                    TimetableLessonCard(lesson = lesson)
+                    TimetableLessonCard(
+                        lesson = lesson,
+                        isCurrent = !lesson.isCancelledSlot &&
+                            lesson.intervals.any { it.isActiveAt(nowMillis) }
+                    )
                 }
             }
         }

@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableChangeType
 import com.andrin.examcountdown.model.TimetableLesson
-import com.andrin.examcountdown.util.SchoolTime
 import com.andrin.examcountdown.util.formatCompactDay
 import com.andrin.examcountdown.util.formatDayHeader
 import com.andrin.examcountdown.util.formatExamDateShort
@@ -173,12 +172,12 @@ private fun formatTimetableChangeDescription(change: TimetableChangeEntry): Stri
 @Composable
 internal fun TimetableWeekGrid(
     groupedLessons: Map<LocalDate, List<TimetableLessonBlock>>,
+    today: LocalDate,
     weekOffset: Int,
     onWeekOffsetChange: (Int) -> Unit
 ) {
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
-    val weekStart = remember(weekOffset) {
-        LocalDate.now(schoolZone)
+    val weekStart = remember(weekOffset, today) {
+        today
             .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             .plusWeeks(weekOffset.toLong())
     }
@@ -187,10 +186,10 @@ internal fun TimetableWeekGrid(
     }
     val weekScroll = rememberScrollState()
     val density = LocalDensity.current
-    LaunchedEffect(weekStart, density, weekdays.size) {
-        val dayIndex = if (weekOffset == 0) {
-            (LocalDate.now(schoolZone).dayOfWeek.value - 1).coerceIn(0, weekdays.lastIndex)
-        } else 0
+    val dayIndex = if (weekOffset == 0) {
+        (today.dayOfWeek.value - 1).coerceIn(0, weekdays.lastIndex)
+    } else 0
+    LaunchedEffect(weekStart, density, dayIndex) {
         weekScroll.scrollTo(with(density) { (dayIndex * 184).dp.roundToPx() })
     }
 
@@ -305,8 +304,8 @@ internal fun TimetableChoiceChip(
 
 @Composable
 internal fun TimetableNowNextCard(
-    activeLesson: TimetableLessonBlock?,
-    upcomingLesson: TimetableLessonBlock?
+    activeLessons: List<TimetableLiveLesson>,
+    upcomingLessons: List<TimetableLiveLesson>
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -330,14 +329,21 @@ internal fun TimetableNowNextCard(
                 fontWeight = FontWeight.SemiBold
             )
 
-            if (activeLesson == null && upcomingLesson == null) {
+            if (activeLessons.isEmpty() && upcomingLessons.isEmpty()) {
                 Text(
                     text = "Keine weitere Lektion.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                activeLesson?.let { lesson ->
+                if (activeLessons.size > 1) {
+                    Text(
+                        text = "${activeLessons.size} Lektionen laufen gleichzeitig",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                activeLessons.forEach { lesson ->
                     TimetableNowNextLessonTile(
                         label = "Jetzt",
                         lesson = lesson,
@@ -347,8 +353,15 @@ internal fun TimetableNowNextCard(
                     )
                 }
 
-                upcomingLesson?.let { lesson ->
-                    val lessonDay = Instant.ofEpochMilli(lesson.startsAtEpochMillis)
+                if (upcomingLessons.size > 1) {
+                    Text(
+                        text = "${upcomingLessons.size} Lektionen starten gleichzeitig",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                upcomingLessons.forEach { lesson ->
+                    val lessonDay = Instant.ofEpochMilli(lesson.interval.startsAtEpochMillis)
                         .atZone(ZoneId.of("Europe/Zurich"))
                         .toLocalDate()
                     TimetableNowNextLessonTile(
@@ -367,7 +380,7 @@ internal fun TimetableNowNextCard(
 @Composable
 private fun TimetableNowNextLessonTile(
     label: String,
-    lesson: TimetableLessonBlock,
+    lesson: TimetableLiveLesson,
     accentColor: Color,
     containerColor: Color,
     dateHint: String?
@@ -394,7 +407,7 @@ private fun TimetableNowNextLessonTile(
             }
             Text(
                 text = listOfNotNull(
-                    formatTimeRange(lesson.startsAtEpochMillis, lesson.endsAtEpochMillis),
+                    formatTimeRange(lesson.interval.startsAtEpochMillis, lesson.interval.endsAtEpochMillis),
                     room.takeIf { it.isNotBlank() }?.let { "Raum $it" },
                     dateHint
                 ).joinToString(" · "),
@@ -449,10 +462,8 @@ internal fun WeekGridLessonRow(lesson: TimetableLessonBlock) {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun TimetableLessonCard(lesson: TimetableLessonBlock) {
+internal fun TimetableLessonCard(lesson: TimetableLessonBlock, isCurrent: Boolean) {
     val isCancelled = lesson.isCancelledSlot
-    val nowMillis = SchoolTime.nowMillis()
-    val isCurrent = !isCancelled && nowMillis in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
     val cardColor = when {
         isCancelled -> MaterialTheme.colorScheme.errorContainer
         isCurrent -> MaterialTheme.colorScheme.primaryContainer
@@ -693,7 +704,8 @@ internal fun mergeConsecutiveLessons(
                 isMoved = current.isMoved || next.isMoved,
                 isLocationChanged = current.isLocationChanged || next.isLocationChanged,
                 isCancelledSlot = current.isCancelledSlot || next.isCancelledSlot,
-                lessonCount = current.lessonCount + 1
+                lessonCount = current.lessonCount + 1,
+                intervals = current.intervals + TimetableLessonInterval(next.startsAtEpochMillis, next.endsAtEpochMillis)
             )
         } else {
             result += current
@@ -729,11 +741,11 @@ internal fun filterTimetableBlocks(
     lessons: List<TimetableLessonBlock>,
     filter: TimetableFilter,
     schoolZone: ZoneId,
-    query: String = ""
+    query: String = "",
+    today: LocalDate = LocalDate.now(schoolZone)
 ): List<TimetableLessonBlock> {
     if (lessons.isEmpty()) return emptyList()
 
-    val today = LocalDate.now(schoolZone)
     val normalized = query.trim().lowercase(Locale.ROOT)
     return lessons.filter { lesson ->
         val matchesQuery = normalized.isEmpty() || listOf(formatLessonDisplayTitle(lesson.title),
