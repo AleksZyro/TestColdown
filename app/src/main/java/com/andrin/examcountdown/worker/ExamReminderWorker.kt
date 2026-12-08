@@ -1,11 +1,11 @@
 package com.andrin.examcountdown.worker
 
 import android.Manifest
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -13,9 +13,14 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.andrin.examcountdown.MainActivity
 import com.andrin.examcountdown.R
+import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderActionReceiver
+import com.andrin.examcountdown.reminder.selectReminderExam
 import com.andrin.examcountdown.util.formatExamDate
+import java.io.IOException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class ExamReminderWorker(
     appContext: Context,
@@ -24,27 +29,30 @@ class ExamReminderWorker(
 
     override suspend fun doWork(): Result {
         val examId = inputData.getString(KEY_EXAM_ID) ?: return Result.failure()
-        val title = inputData.getString(KEY_TITLE) ?: return Result.failure()
-        val reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
         val startsAt = inputData.getLong(KEY_STARTS_AT, -1L)
         if (startsAt <= 0L) return Result.failure()
-
-        val location = inputData.getString(KEY_LOCATION)
+        if (startsAt <= System.currentTimeMillis()) return Result.success()
+        val exams = try {
+            ExamRepository(applicationContext).readSnapshotForReminder()
+        } catch (_: IOException) {
+            return Result.retry()
+        }
+        val exam = selectReminderExam(exams, examId, startsAt, System.currentTimeMillis())
+            ?: return Result.success()
+        currentCoroutineContext().ensureActive()
         showImmediateNotification(
             context = applicationContext,
-            examId = examId,
-            title = title,
-            location = location,
-            startsAtMillis = startsAt,
-            reminderLabel = reminderLabel
+            examId = exam.id,
+            title = exam.title,
+            location = exam.location,
+            startsAtMillis = exam.startsAtEpochMillis,
+            reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
         )
         return Result.success()
     }
 
     companion object {
         const val KEY_EXAM_ID = "exam_id"
-        const val KEY_TITLE = "title"
-        const val KEY_LOCATION = "location"
         const val KEY_STARTS_AT = "starts_at"
         const val KEY_REMINDER_LABEL = "reminder_label"
 
@@ -54,7 +62,8 @@ class ExamReminderWorker(
             title: String,
             location: String?,
             startsAtMillis: Long,
-            reminderLabel: String?
+            reminderLabel: String?,
+            allowSnooze: Boolean = true
         ) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionGranted = ContextCompat.checkSelfPermission(
@@ -105,60 +114,54 @@ class ExamReminderWorker(
                 .setAutoCancel(true)
                 .setContentIntent(openAppPendingIntent)
 
-            if (remainingMillis > 10L * 60L * 1000L) {
+            if (allowSnooze && remainingMillis > 10L * 60L * 1000L) {
                 notification.addAction(
                     R.drawable.ic_notification_exam,
                     "10 Min später",
                     createSnoozePendingIntent(
                         context = context,
                         examId = examId,
-                        title = title,
-                        location = location,
                         startsAtMillis = startsAtMillis,
-                        action = ExamReminderActionReceiver.ACTION_SNOOZE_10_MIN,
-                        requestCodeSeed = "${examId}-snooze10".hashCode()
+                        action = ExamReminderActionReceiver.ACTION_SNOOZE_10_MIN
                     )
                 )
             }
-            if (remainingMillis > 30L * 60L * 1000L) {
+            if (allowSnooze && remainingMillis > 30L * 60L * 1000L) {
                 notification.addAction(
                     R.drawable.ic_notification_exam,
                     "30 Min später",
                     createSnoozePendingIntent(
                         context = context,
                         examId = examId,
-                        title = title,
-                        location = location,
                         startsAtMillis = startsAtMillis,
-                        action = ExamReminderActionReceiver.ACTION_SNOOZE_30_MIN,
-                        requestCodeSeed = "${examId}-snooze30".hashCode()
+                        action = ExamReminderActionReceiver.ACTION_SNOOZE_30_MIN
                     )
                 )
             }
 
-            val manager = context.getSystemService(NotificationManager::class.java)
-            manager.notify(examId.hashCode(), notification.build())
+            ExamNotificationManager.postReminder(context, examId, notification.build())
         }
 
         private fun createSnoozePendingIntent(
             context: Context,
             examId: String,
-            title: String,
-            location: String?,
             startsAtMillis: Long,
-            action: String,
-            requestCodeSeed: Int
+            action: String
         ): PendingIntent {
             val snoozeIntent = Intent(context, ExamReminderActionReceiver::class.java).apply {
                 this.action = action
+                // Intent extras do not distinguish PendingIntent identities.
+                data = Uri.Builder()
+                    .scheme("testcoldown")
+                    .authority("exam-reminder")
+                    .appendPath(examId)
+                    .build()
                 putExtra(KEY_EXAM_ID, examId)
-                putExtra(KEY_TITLE, title)
-                putExtra(KEY_LOCATION, location)
                 putExtra(KEY_STARTS_AT, startsAtMillis)
             }
             return PendingIntent.getBroadcast(
                 context,
-                requestCodeSeed,
+                0,
                 snoozeIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )

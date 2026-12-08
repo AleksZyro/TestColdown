@@ -19,6 +19,7 @@ import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderScheduler
+import com.andrin.examcountdown.reminder.reminderIdsInvalidatedByRestore
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
 import com.andrin.examcountdown.ui.tabs.events.ExamsTabEvent
 import com.andrin.examcountdown.ui.tabs.events.TimetableTabEvent
@@ -292,7 +293,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteExam(examId: String) {
         viewModelScope.launch {
             repository.deleteExam(examId)
-            ExamReminderScheduler.cancelExamReminder(getApplication(), examId)
+            ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
             WidgetUpdater.updateAll(getApplication())
         }
     }
@@ -447,7 +448,12 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
     fun importBackupJson(raw: String, onDone: (Result<AppBackup>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
+                val previousExams = repository.readSnapshot()
                 val backup = repository.importBackupJson(raw)
+                val restoredExams = repository.readSnapshot()
+                reminderIdsInvalidatedByRestore(previousExams, restoredExams).forEach { examId ->
+                    ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
+                }
                 ExamReminderScheduler.syncFromStoredExams(getApplication())
                 IcalSyncScheduler.scheduleFromRepository(getApplication())
                 WidgetUpdater.updateAll(getApplication())
@@ -501,7 +507,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 title = "Test-Erinnerung",
                 location = "App-Test",
                 startsAtMillis = System.currentTimeMillis() + 60L * 60L * 1000L,
-                reminderLabel = "Manueller Test"
+                reminderLabel = "Manueller Test",
+                allowSnooze = false
             )
             onDone("Test-Benachrichtigung gesendet.")
         }
