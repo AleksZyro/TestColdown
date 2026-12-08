@@ -1,0 +1,27 @@
+{
+  "engine": "148.0.7778.0",
+  "sha256": "968cd4b5b06d5720144fc785e75e724b944ffa36b0de49c8cf6fe2a532ff1c18",
+  "loading": "file URL",
+  "checks": [
+    {
+      "width": 320,
+      "theme": "light",
+      "status": "pass"
+    },
+    {
+      "width": 320,
+      "theme": "dark",
+      "status": "pass"
+    },
+    {
+      "width": 390,
+      "theme": "light",
+      "status": "pass"
+    },
+    {
+      "width": 390,
+      "theme": "dark",
+      "status": "pass"
+    }
+  ]
+}

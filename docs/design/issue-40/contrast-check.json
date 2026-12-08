@@ -1,0 +1,326 @@
+{
+  "sha256": "898d4cca472ee521ad715bb4f23d03e05e9a39e9a8fd5256df921c6239c2b102",
+  "minimumRequired": 3,
+  "results": [
+    {
+      "browser": "chromium",
+      "version": "148.0.7778.0",
+      "theme": "light",
+      "width": 320,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 3.95
+        },
+        {
+          "field": "#subject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#sort",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newDate",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTime",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 3.95
+        }
+      ]
+    },
+    {
+      "browser": "chromium",
+      "version": "148.0.7778.0",
+      "theme": "light",
+      "width": 390,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 3.95
+        },
+        {
+          "field": "#subject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#sort",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newDate",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTime",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 3.95
+        }
+      ]
+    },
+    {
+      "browser": "chromium",
+      "version": "148.0.7778.0",
+      "theme": "dark",
+      "width": 320,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 4.16
+        },
+        {
+          "field": "#subject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#sort",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newDate",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTime",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 4.16
+        }
+      ]
+    },
+    {
+      "browser": "chromium",
+      "version": "148.0.7778.0",
+      "theme": "dark",
+      "width": 390,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 4.16
+        },
+        {
+          "field": "#subject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#sort",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newDate",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTime",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 4.16
+        }
+      ]
+    },
+    {
+      "browser": "webkit",
+      "version": "26.4",
+      "theme": "light",
+      "width": 320,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 3.95
+        },
+        {
+          "field": "#subject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#sort",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newDate",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTime",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 3.95
+        }
+      ]
+    },
+    {
+      "browser": "webkit",
+      "version": "26.4",
+      "theme": "light",
+      "width": 390,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 3.95
+        },
+        {
+          "field": "#subject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#sort",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newDate",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newTime",
+          "contrast": 3.95
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 3.95
+        }
+      ]
+    },
+    {
+      "browser": "webkit",
+      "version": "26.4",
+      "theme": "dark",
+      "width": 320,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 4.16
+        },
+        {
+          "field": "#subject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#sort",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newDate",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTime",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 4.16
+        }
+      ]
+    },
+    {
+      "browser": "webkit",
+      "version": "26.4",
+      "theme": "dark",
+      "width": 390,
+      "fields": [
+        {
+          "field": "#query",
+          "contrast": 4.16
+        },
+        {
+          "field": "#subject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#sort",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTitle",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newSubject",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newDate",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newTime",
+          "contrast": 4.16
+        },
+        {
+          "field": "#newRoom",
+          "contrast": 4.16
+        }
+      ]
+    }
+  ]
+}
