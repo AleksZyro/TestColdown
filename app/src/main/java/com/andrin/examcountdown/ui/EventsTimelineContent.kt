@@ -69,7 +69,7 @@ import com.andrin.examcountdown.model.SchoolEventType
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.ui.theme.AppDimens
 import com.andrin.examcountdown.util.SchoolTime
-import com.andrin.examcountdown.util.agendaPickerTime
+import com.andrin.examcountdown.util.schoolPickerTime
 import com.andrin.examcountdown.util.agendaStartAtTime
 import com.andrin.examcountdown.util.agendaStartOnDate
 import com.andrin.examcountdown.util.formatCountdown
@@ -1316,7 +1316,7 @@ private fun AddCustomEventDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val schoolTime = agendaPickerTime(startsAtMillis)
+                            val schoolTime = schoolPickerTime(startsAtMillis)
                             DatePickerDialog(
                                 context,
                                 { _, year, month, dayOfMonth ->
@@ -1337,7 +1337,7 @@ private fun AddCustomEventDialog(
 
                     OutlinedButton(
                         onClick = {
-                            val schoolTime = agendaPickerTime(startsAtMillis)
+                            val schoolTime = schoolPickerTime(startsAtMillis)
                             TimePickerDialog(
                                 context,
                                 { _, hourOfDay, minute ->
