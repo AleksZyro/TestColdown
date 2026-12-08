@@ -19,6 +19,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -630,38 +632,28 @@ class ExamRepository(
             syncIntervalMinutes = readSyncIntervalMinutes(),
             showSyncStatusStrip = showSyncStatusStripFlow.first()
         )
-        return json.encodeToString(backup)
+        return withContext(Dispatchers.Default) { encodeBackupDocument(json, backup) }
     }
 
     suspend fun importBackupJson(raw: String): AppBackup {
         val normalizedRaw = raw.trim()
         require(normalizedRaw.isNotBlank()) { "Backup ist leer." }
-        require(normalizedRaw.length <= MAX_BACKUP_CHARS) {
-            "Backup ist zu groß (max. ${MAX_BACKUP_CHARS / 1_000} KB)."
+        require(normalizedRaw.length <= MAX_DECODED_BACKUP_CHARS) {
+            "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
         }
 
-        val backup = runCatching { json.decodeFromString<AppBackup>(normalizedRaw) }
-            .getOrElse { throwable ->
-                throw IllegalArgumentException("Backup-Datei ist ungültig.", throwable)
-            }
-
-        require(backup.schemaVersion in 1..AppBackup.CURRENT_SCHEMA_VERSION) {
-            "Nicht unterstützte Backup-Version (${backup.schemaVersion})."
-        }
+        val backup = withContext(Dispatchers.Default) { decodeBackupDocument(json, normalizedRaw) }
 
         val sanitizedExams = backup.exams
             .distinctBy { it.id }
-            .take(MAX_BACKUP_EXAMS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedLessons = backup.lessons
             .distinctBy { it.id }
-            .take(MAX_BACKUP_LESSONS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedEvents = backup.events
             .distinctBy { it.id }
-            .take(MAX_BACKUP_EVENTS)
             .sortedBy { it.startsAtEpochMillis }
 
         val sanitizedChanges = backup.timetableChanges
@@ -669,7 +661,6 @@ class ExamRepository(
             .distinctBy { entry ->
                 "${entry.lessonId}|${entry.changeType}|${entry.startsAtEpochMillis}|${entry.oldValue.orEmpty()}|${entry.newValue.orEmpty()}|${entry.changedAtEpochMillis}"
             }
-            .take(MAX_BACKUP_TIMETABLE_CHANGES)
 
         val sanitizedUrl = normalizeImportedIcalUrl(backup.iCalUrl)
         val sanitizedQuietHours = QuietHoursConfig(
@@ -825,11 +816,6 @@ class ExamRepository(
         private const val PIN_HASH_ALGORITHM: String = "PBKDF2WithHmacSHA256"
         private const val PIN_HASH_ITERATIONS: Int = 120_000
         private const val PIN_HASH_KEY_LENGTH_BITS: Int = 256
-        private const val MAX_BACKUP_CHARS: Int = 1_000_000
-        private const val MAX_BACKUP_EXAMS: Int = 5_000
-        private const val MAX_BACKUP_LESSONS: Int = 15_000
-        private const val MAX_BACKUP_EVENTS: Int = 8_000
-        private const val MAX_BACKUP_TIMETABLE_CHANGES: Int = 500
     }
 }
 

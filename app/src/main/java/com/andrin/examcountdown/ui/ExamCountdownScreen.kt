@@ -135,6 +135,9 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
+import com.andrin.examcountdown.data.readBackupDocument
+import com.andrin.examcountdown.data.writeDocumentData
+import com.andrin.examcountdown.data.writeDocumentText
 import com.andrin.examcountdown.domain.usecase.PlanStudySessionsUseCase
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
@@ -159,8 +162,6 @@ import com.andrin.examcountdown.util.formatReminderDateTime
 import com.andrin.examcountdown.util.formatReminderLeadTime
 import com.andrin.examcountdown.util.formatSyncDateTime
 import com.andrin.examcountdown.util.formatTimeRange
-import java.io.BufferedReader
-import java.io.OutputStream
 import java.net.URI
 import java.security.KeyStore
 import java.time.LocalTime
@@ -173,7 +174,12 @@ import java.util.Calendar
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 
 enum class HomeTab(
     val title: String,
@@ -262,7 +268,7 @@ fun ExamCountdownScreen(
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
     var informationPage by rememberSaveable { mutableStateOf<AppInformationPage?>(null) }
     var showBackupExportDialog by rememberSaveable { mutableStateOf(false) }
-    var showBackupImportDialog by rememberSaveable { mutableStateOf(false) }
+    var showBackupImportDialog by remember { mutableStateOf(false) }
     var showSyncDiagnosticsDialog by rememberSaveable { mutableStateOf(false) }
     var showChangelogDialog by rememberSaveable { mutableStateOf(false) }
     var showFullChangelogDialog by rememberSaveable { mutableStateOf(false) }
@@ -293,13 +299,14 @@ fun ExamCountdownScreen(
     val biometricAvailable = remember(context) { isBiometricUnlockAvailable(context) }
     var pendingBackupJson by remember { mutableStateOf<String?>(null) }
     var pendingBackupImportRaw by remember { mutableStateOf<String?>(null) }
+    var backupImportJob by remember { mutableStateOf<Job?>(null) }
     var pendingCsvExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingPdfExport by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
-    var backupExportPassword by rememberSaveable { mutableStateOf("") }
+    var backupExportPassword by remember { mutableStateOf("") }
     var backupExportAllowUnencrypted by rememberSaveable { mutableStateOf(false) }
     var backupExportUnencryptedWarningConfirmed by rememberSaveable { mutableStateOf(false) }
     var showBackupExportUnencryptedWarningDialog by rememberSaveable { mutableStateOf(false) }
-    var backupImportPassword by rememberSaveable { mutableStateOf("") }
+    var backupImportPassword by remember { mutableStateOf("") }
     val hasUnseenChangelog = lastSeenVersion != BuildConfig.VERSION_NAME
     val collectIcalUrls: (String, String) -> List<String> = { primary, secondary ->
         listOf(primary, secondary)
@@ -448,6 +455,21 @@ fun ExamCountdownScreen(
         }
     }
 
+    fun launchDocumentExport(success: String, failure: String, write: suspend () -> Unit) {
+        scope.launch {
+            val message = try {
+                write()
+                success
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                "$failure: $detail"
+            }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -455,15 +477,8 @@ fun ExamCountdownScreen(
         pendingBackupJson = null
         if (uri == null) return@rememberLauncherForActivityResult
 
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(backupJson) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("Backup exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
+        launchDocumentExport("Backup exportiert.", "Backup fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, backupJson)
         }
     }
 
@@ -471,17 +486,26 @@ fun ExamCountdownScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BufferedReader(stream.reader()).readText()
-            } ?: error("Datei konnte nicht gelesen werden.")
-        }.onSuccess { raw ->
-            pendingBackupImportRaw = raw
-            backupImportPassword = ""
-            showBackupImportDialog = true
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("Datei konnte nicht gelesen werden: $error") }
+        backupImportJob?.cancel()
+        pendingBackupImportRaw = null
+        showBackupImportDialog = false
+        backupImportPassword = ""
+        backupImportJob = scope.launch {
+            try {
+                val raw = runInterruptible(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)
+                        ?.reader(Charsets.UTF_8)
+                        ?.use { reader -> readBackupDocument(reader) }
+                        ?: error("Datei konnte nicht geöffnet werden.")
+                }
+                pendingBackupImportRaw = raw
+                showBackupImportDialog = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                snackbarHostState.showSnackbar("Datei konnte nicht gelesen werden: $detail")
+            }
         }
     }
 
@@ -491,15 +515,8 @@ fun ExamCountdownScreen(
         val payload = pendingCsvExport ?: return@rememberLauncherForActivityResult
         pendingCsvExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                output.bufferedWriter().use { writer -> writer.write(payload.second) }
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("CSV-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} exportiert.", "CSV-Export fehlgeschlagen") {
+            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, payload.second)
         }
     }
 
@@ -509,19 +526,10 @@ fun ExamCountdownScreen(
         val payload = pendingPdfExport ?: return@rememberLauncherForActivityResult
         pendingPdfExport = null
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                writeSimplePdf(
-                    outputStream = output,
-                    title = payload.first,
-                    lines = payload.second
-                )
-            } ?: error("Datei konnte nicht geschrieben werden.")
-        }.onSuccess {
-            scope.launch { snackbarHostState.showSnackbar("${payload.first} als PDF exportiert.") }
-        }.onFailure { throwable ->
-            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-            scope.launch { snackbarHostState.showSnackbar("PDF-Export fehlgeschlagen: $error") }
+        launchDocumentExport("${payload.first} als PDF exportiert.", "PDF-Export fehlgeschlagen") {
+            writeDocumentData({ context.contentResolver.openOutputStream(uri) }) { output ->
+                writeSimplePdf(output, payload.first, payload.second)
+            }
         }
     }
 
@@ -769,7 +777,9 @@ fun ExamCountdownScreen(
                 showBackupExportDialog = true
             }
             SettingsAction.BACKUP_IMPORT -> {
-                importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                if (backupImportJob?.isActive != true) {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                }
             }
             SettingsAction.SYNC_STATUS -> Unit // The dedicated switch handles this preference.
         }
@@ -934,30 +944,37 @@ fun ExamCountdownScreen(
     if (showBackupImportDialog) {
         BackupPasswordDialog(
             title = "Backup Import",
-            message = "Falls die Datei verschlüsselt ist, Passwort eingeben.",
+            message = "Der Import ersetzt vorhandene Prüfungen, Stundenpläne und Termine. " +
+                "Falls die Datei verschlüsselt ist, gib das Passwort ein.",
             password = backupImportPassword,
             confirmLabel = "Importieren",
             onPasswordChange = { backupImportPassword = it },
             onDismiss = {
                 pendingBackupImportRaw = null
+                backupImportPassword = ""
                 showBackupImportDialog = false
             },
             onConfirm = {
                 val raw = pendingBackupImportRaw
-                if (raw.isNullOrBlank()) {
-                    showBackupImportDialog = false
-                } else {
-                    val prepared = runCatching {
-                        if (BackupCrypto.isEncryptedPayload(raw)) {
-                            BackupCrypto.decrypt(raw, backupImportPassword.trim())
-                        } else {
-                            raw
+                val password = backupImportPassword
+                showBackupImportDialog = false
+                pendingBackupImportRaw = null
+                backupImportPassword = ""
+                if (raw != null) {
+                    backupImportJob = scope.launch {
+                        val decoded = try {
+                            withContext(Dispatchers.Default) {
+                                if (BackupCrypto.isEncryptedPayload(raw)) BackupCrypto.decrypt(raw, password)
+                                else raw
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+                            snackbarHostState.showSnackbar("Backup konnte nicht entschlüsselt werden: $detail")
+                            return@launch
                         }
-                    }
-                    showBackupImportDialog = false
-                    pendingBackupImportRaw = null
 
-                    prepared.onSuccess { decoded ->
                         viewModel.importBackupJson(decoded) { result ->
                             result.onSuccess {
                                 scope.launch { snackbarHostState.showSnackbar("Backup importiert.") }
@@ -966,9 +983,6 @@ fun ExamCountdownScreen(
                                 scope.launch { snackbarHostState.showSnackbar("Import fehlgeschlagen: $error") }
                             }
                         }
-                    }.onFailure { throwable ->
-                        val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                        scope.launch { snackbarHostState.showSnackbar("Backup konnte nicht entschlüsselt werden: $error") }
                     }
                 }
             }
