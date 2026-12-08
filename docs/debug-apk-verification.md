@@ -15,3 +15,14 @@ Die veröffentlichte Beta 15 verwendet dagegen `com.andrin.examcountdown.preview
 Teste das Debug-APK nur in einem leeren Emulator oder auf einem separaten
 Testgerät ohne produktive App-Daten. Deinstalliere keine bestehende App für
 diesen Test.
+
+## Automatische Prüfung im Emulator
+
+Bei Pull Requests aus diesem Repository installiert GitHub Actions genau das
+Debug-APK aus dem jeweiligen Prüflauf in einem frischen Android-14-Emulator.
+Der Test legt offline eine Beispielprüfung an und prüft, ob sie nach dem
+Beenden und erneuten Starten der App weiterhin vorhanden ist. Screenshots
+aus diesem Lauf liegen im Artefakt `ExamCountdown-android-smoke`.
+
+Unter [Actions → Build Android APK](https://github.com/Momik-jpg/TestColdown/actions/workflows/build-apk.yml)
+kannst du die Prüfung für einen Branch auch über **Run workflow** starten.
