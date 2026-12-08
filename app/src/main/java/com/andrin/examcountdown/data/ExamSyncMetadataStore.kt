@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 internal class ExamSyncMetadataStore {
     private val iCalEtagKey = stringPreferencesKey("ical_etag")
     private val iCalLastModifiedKey = stringPreferencesKey("ical_last_modified")
+    private val iCalCachedEventModeKey = booleanPreferencesKey("ical_cache_import_events")
     private val lastSyncAtMillisKey = longPreferencesKey("last_sync_at_ms")
     private val lastSyncSummaryKey = stringPreferencesKey("last_sync_summary")
     private val lastSyncErrorKey = stringPreferencesKey("last_sync_error")
@@ -83,6 +84,8 @@ internal class ExamSyncMetadataStore {
             } else {
                 preferences[iCalLastModifiedKey] = lastModified
             }
+            headers.importedEvents?.let { preferences[iCalCachedEventModeKey] = it }
+                ?: preferences.remove(iCalCachedEventModeKey)
         }
     }
 
@@ -119,7 +122,8 @@ internal class ExamSyncMetadataStore {
         val preferences = preferencesFlow.first()
         return IcalSyncCacheHeaders(
             etag = preferences[iCalEtagKey],
-            lastModified = preferences[iCalLastModifiedKey]
+            lastModified = preferences[iCalLastModifiedKey],
+            importedEvents = preferences[iCalCachedEventModeKey]
         )
     }
 
@@ -129,6 +133,7 @@ internal class ExamSyncMetadataStore {
         preferences.remove(lastSyncErrorKey)
         preferences.remove(iCalEtagKey)
         preferences.remove(iCalLastModifiedKey)
+        preferences.remove(iCalCachedEventModeKey)
         preferences.remove(diagAttemptAtMillisKey)
         preferences.remove(diagDurationMillisKey)
         preferences.remove(diagHttpStatusKey)
