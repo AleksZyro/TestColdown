@@ -20,7 +20,6 @@ import com.andrin.examcountdown.data.toSyncErrorMessage
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.reminder.normalizedReminderLeadTimes
 import com.andrin.examcountdown.model.SchoolEvent
-import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderScheduler
 import com.andrin.examcountdown.reminder.reminderIdsInvalidatedByRestore
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
@@ -32,6 +31,7 @@ import com.andrin.examcountdown.ui.tabs.state.GradesTabUiState
 import com.andrin.examcountdown.ui.tabs.state.TimetableTabUiState
 import com.andrin.examcountdown.worker.IcalSyncScheduler
 import com.andrin.examcountdown.worker.ExamReminderWorker
+import com.andrin.examcountdown.worker.ReminderPostResult
 import com.andrin.examcountdown.widget.WidgetUpdater
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -534,8 +534,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sendTestNotification(onDone: (String) -> Unit) {
         viewModelScope.launch {
-            ExamNotificationManager.ensureChannel(getApplication())
-            ExamReminderWorker.showImmediateNotification(
+            val result = ExamReminderWorker.showImmediateNotification(
                 context = getApplication(),
                 examId = "test-notification",
                 title = "Test-Erinnerung",
@@ -544,7 +543,13 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 reminderLabel = "Manueller Test",
                 allowSnooze = false
             )
-            onDone("Test-Benachrichtigung gesendet.")
+            onDone(when (result) {
+                ReminderPostResult.Submitted -> "Test-Benachrichtigung an Android übergeben."
+                ReminderPostResult.AppNotificationsDisabled ->
+                    "Benachrichtigungen sind in den Android-App-Einstellungen ausgeschaltet."
+                ReminderPostResult.ReminderChannelDisabled ->
+                    "Aktiviere in den Android-App-Einstellungen die Kategorie «Prüfungserinnerungen»."
+            })
         }
     }
 
