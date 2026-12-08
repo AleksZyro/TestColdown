@@ -3,6 +3,7 @@ package com.andrin.examcountdown.util
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableLesson
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 
@@ -49,10 +50,9 @@ fun detectExamCollisions(
             lessons.forEach { lesson ->
                 val hasValidRange = lesson.endsAtEpochMillis > lesson.startsAtEpochMillis
                 val overlaps = hasValidRange && examAt in lesson.startsAtEpochMillis until lesson.endsAtEpochMillis
-                val sameSubject = rules.onlyDifferentSubject && isLikelySameSubjectLesson(exam, lesson)
-                val shouldIgnore = sameSubject || looksLikeExamSlotLabel(lesson.title)
-
-                if (overlaps && !shouldIgnore) {
+                if (overlaps && !looksLikeExamSlotLabel(lesson.title) &&
+                    (!rules.onlyDifferentSubject || !isLikelySameSubjectLesson(exam, lesson))
+                ) {
                     collisions += ExamCollision(
                         examId = exam.id,
                         examTitle = exam.title,
@@ -114,32 +114,43 @@ fun detectExamCollisions(
         )
 }
 
+private val subjectWord = Regex("""[\p{L}\p{N}][\p{L}\p{M}\p{N}]*""")
+
+private fun subjectWords(text: String): List<String> =
+    subjectWord.findAll(Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase())
+        .map { it.value }
+        .toList()
+
+private fun structuredLabelEnd(title: String): Int =
+    title.indexOfFirst { it == '·' || it == '_' }
+
 private fun isLikelySameSubjectLesson(exam: Exam, lesson: TimetableLesson): Boolean {
-    val examSubject = normalizeToken(exam.subject.orEmpty())
-    if (examSubject.isBlank()) return false
+    val examSubject = subjectWords(exam.subject.orEmpty())
+    if (examSubject.isEmpty()) return false
 
-    val lessonTitleNormalized = normalizeToken(lesson.title)
-    if (lessonTitleNormalized.contains(examSubject)) return true
+    // Imported lesson titles place the subject before class and teacher.
+    // Accept the raw underscore-separated form too, but never match metadata.
+    val delimiter = structuredLabelEnd(lesson.title)
+    if (delimiter >= 0) {
+        return subjectWords(lesson.title.substring(0, delimiter)) == examSubject
+    }
 
-    val firstToken = lesson.title
-        .substringBefore('·')
-        .substringBefore('_')
-        .substringBefore(' ')
-    return normalizeToken(firstToken) == examSubject
+    // Unstructured titles can still contain the subject as complete words.
+    // A short code like IT is not evidence that Politik is the same subject.
+    return subjectWords(lesson.title).windowed(examSubject.size).any { it == examSubject }
 }
+
+private val examSlotWords = setOf(
+    "prüfung", "pruefung", "prüfungen", "pruefungen",
+    "prüfungstermin", "pruefungstermin", "nachprüfung", "nachpruefung",
+    "kurzprüfung", "kurzpruefung", "aufnahmeprüfung", "aufnahmepruefung",
+    "exam", "exams", "test", "tests"
+)
 
 private fun looksLikeExamSlotLabel(text: String): Boolean {
-    val normalized = text.lowercase()
-    return normalized.contains("prüfung") ||
-        normalized.contains("pruefung") ||
-        normalized.contains("exam") ||
-        normalized.contains("test")
-}
-
-private fun normalizeToken(text: String): String {
-    return text.trim()
-        .lowercase()
-        .replace(Regex("[^a-z0-9äöü]"), "")
+    val end = structuredLabelEnd(text)
+    val label = if (end >= 0) text.substring(0, end) else text
+    return subjectWords(label).any { it in examSlotWords }
 }
 
 fun collisionsByExam(collisions: List<ExamCollision>): Map<String, List<ExamCollision>> {
