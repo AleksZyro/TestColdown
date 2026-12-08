@@ -633,6 +633,8 @@ internal fun BackupPasswordDialog(
     message: String,
     password: String,
     confirmLabel: String,
+    confirmEnabled: Boolean,
+    errorMessage: String?,
     onPasswordChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
@@ -654,7 +656,7 @@ internal fun BackupPasswordDialog(
                     onValueChange = onPasswordChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Passwort (optional)") },
+                    label = { Text("Passwort") },
                     visualTransformation = if (showPassword) {
                         VisualTransformation.None
                     } else {
@@ -679,10 +681,13 @@ internal fun BackupPasswordDialog(
                         }
                     }
                 )
+                if (errorMessage != null) {
+                    Text(errorMessage, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
                 Text(confirmLabel)
             }
         },

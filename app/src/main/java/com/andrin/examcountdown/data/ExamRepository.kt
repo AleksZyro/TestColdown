@@ -69,10 +69,15 @@ data class AppLockVerificationResult(
     val lockoutRemainingMillis: Long = 0L
 )
 
-class ExamRepository(
+class ExamRepository internal constructor(
     private val appContext: Context,
-    preferencesDataStoreOverride: DataStore<Preferences>? = null
+    preferencesDataStoreOverride: DataStore<Preferences>?,
+    secureIcalUrlStoreOverride: SecureIcalUrlStore?
 ) {
+    constructor(
+        appContext: Context,
+        preferencesDataStoreOverride: DataStore<Preferences>? = null
+    ) : this(appContext, preferencesDataStoreOverride, null)
     private val examsKey = stringPreferencesKey("exams_json")
     private val lessonsKey = stringPreferencesKey("lessons_json")
     private val eventsKey = stringPreferencesKey("events_json")
@@ -126,7 +131,7 @@ class ExamRepository(
     private val preferencesDataStore: DataStore<Preferences> =
         preferencesDataStoreOverride ?: appContext.dataStore
     private val secureIcalUrlStore: SecureIcalUrlStore by lazy {
-        SecureIcalUrlStore(appContext)
+        secureIcalUrlStoreOverride ?: SecureIcalUrlStore(appContext)
     }
     private val snapshotStore = ExamSnapshotStore(preferencesDataStore, json)
     private val syncMetadataStore = ExamSyncMetadataStore()
@@ -641,33 +646,13 @@ class ExamRepository(
         return withContext(Dispatchers.Default) { encodeBackupDocument(json, backup) }
     }
 
-    suspend fun importBackupJson(raw: String): AppBackup {
-        val normalizedRaw = raw.trim()
-        require(normalizedRaw.isNotBlank()) { "Backup ist leer." }
-        require(normalizedRaw.length <= MAX_DECODED_BACKUP_CHARS) {
-            "Die entschlüsselte Sicherung ist zu gross (max. $MAX_DECODED_BACKUP_CHARS Zeichen)."
-        }
+    suspend fun importBackupJson(raw: String): AppBackup = restoreBackup(prepareBackupRestore(raw))
 
-        val backup = withContext(Dispatchers.Default) { decodeBackupDocument(json, normalizedRaw) }
+    internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
+        withContext(Dispatchers.Default) { prepareBackupDocument(json, raw) }
 
-        val sanitizedExams = backup.exams
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedLessons = backup.lessons
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedEvents = backup.events
-            .distinctBy { it.id }
-            .sortedBy { it.startsAtEpochMillis }
-
-        val sanitizedChanges = backup.timetableChanges
-            .sortedByDescending { it.changedAtEpochMillis }
-            .distinctBy { entry ->
-                "${entry.lessonId}|${entry.changeType}|${entry.startsAtEpochMillis}|${entry.oldValue.orEmpty()}|${entry.newValue.orEmpty()}|${entry.changedAtEpochMillis}"
-            }
-
+    internal suspend fun restoreBackup(prepared: PreparedBackupRestore): AppBackup {
+        val backup = prepared.source
         val sanitizedUrl = normalizeImportedIcalUrl(backup.iCalUrl)
         val sanitizedQuietHours = QuietHoursConfig(
             enabled = backup.quietHours.enabled,
@@ -677,20 +662,23 @@ class ExamRepository(
 
         preferencesDataStore.edit { preferences ->
             preferences[examsKey] = json.encodeToString(
-                sanitizedExams
+                prepared.exams
             )
             preferences[lessonsKey] = json.encodeToString(
-                sanitizedLessons
+                prepared.lessons
             )
             preferences[eventsKey] = json.encodeToString(
-                sanitizedEvents
+                prepared.events
             )
             preferences[timetableChangesKey] = json.encodeToString(
-                sanitizedChanges
+                prepared.changes
             )
 
-            if (sanitizedUrl != null) {
-                secureIcalUrlStore.writeAll(listOf(sanitizedUrl))
+            // Older backups can supply a link on an unconfigured app, but
+            // must not replace the calendar connections on this installation.
+            val linkToMigrate = normalizeImportedIcalUrl(preferences[iCalUrlKey]) ?: sanitizedUrl
+            if (linkToMigrate != null && secureIcalUrlStore.readAll().isEmpty()) {
+                secureIcalUrlStore.writeAll(listOf(linkToMigrate))
                 preferences[iCalUrlRevisionKey] = System.currentTimeMillis()
             }
             preferences.remove(iCalUrlKey)
@@ -720,7 +708,7 @@ class ExamRepository(
             preferences[syncIntervalMinutesKey] = normalizeSyncIntervalMinutes(backup.syncIntervalMinutes)
             preferences[showSyncStatusStripKey] = backup.showSyncStatusStrip
             syncMetadataStore.clearSyncMetadata(preferences)
-            preferences.remove(lastSeenVersionKey)
+            // Release notes are local to this installation, not part of the backup.
         }
         return backup
     }

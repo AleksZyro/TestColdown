@@ -135,6 +135,7 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.BackupCrypto
+import com.andrin.examcountdown.data.PreparedBackupRestore
 import com.andrin.examcountdown.data.readBackupDocument
 import com.andrin.examcountdown.data.writeDocumentData
 import com.andrin.examcountdown.data.writeDocumentText
@@ -297,8 +298,11 @@ fun ExamCountdownScreen(
     val hostActivity = remember(context) { context as? FragmentActivity }
     val lifecycleOwner = LocalLifecycleOwner.current
     val biometricAvailable = remember(context) { isBiometricUnlockAvailable(context) }
-    var pendingBackupJson by remember { mutableStateOf<String?>(null) }
     var pendingBackupImportRaw by remember { mutableStateOf<String?>(null) }
+    var pendingBackupRestore by remember { mutableStateOf<PreparedBackupRestore?>(null) }
+    var backupRestoreInProgress by remember { mutableStateOf(false) }
+    var backupPreviewInProgress by remember { mutableStateOf(false) }
+    var backupPasswordError by remember { mutableStateOf<String?>(null) }
     var backupImportJob by remember { mutableStateOf<Job?>(null) }
     var pendingCsvExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingPdfExport by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
@@ -470,15 +474,55 @@ fun ExamCountdownScreen(
         }
     }
 
+    val backupViewModel: BackupDocumentViewModel = viewModel()
+    val backupDocumentRequest by backupViewModel.backupDocument.request.collectAsStateWithLifecycle()
+    val backupDocumentNotice by backupViewModel.backupDocument.notice.collectAsStateWithLifecycle()
     val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        val backupJson = pendingBackupJson ?: return@rememberLauncherForActivityResult
-        pendingBackupJson = null
-        if (uri == null) return@rememberLauncherForActivityResult
+        contract = CreateBackupDocument(),
+        onResult = backupViewModel::finishBackupDocument
+    )
+    LaunchedEffect(backupDocumentRequest) {
+        val request = backupDocumentRequest ?: return@LaunchedEffect
+        if (backupViewModel.backupDocument.claim(request)) {
+            try {
+                exportBackupLauncher.launch(request)
+            } catch (error: Exception) {
+                backupViewModel.backupDocumentFailed(error)
+            }
+        }
+    }
+    LaunchedEffect(backupDocumentNotice) {
+        val message = backupDocumentNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        backupViewModel.backupDocument.clearNotice(message)
+    }
 
-        launchDocumentExport("Backup exportiert.", "Backup fehlgeschlagen") {
-            writeDocumentText({ context.contentResolver.openOutputStream(uri) }, backupJson)
+    suspend fun showBackupPreview(raw: String, password: String? = null) {
+        backupPreviewInProgress = true
+        backupPasswordError = null
+        try {
+            val decoded = if (password == null) raw else try {
+                withContext(Dispatchers.Default) { BackupCrypto.decrypt(raw, password) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                backupPasswordError = "Backup konnte nicht entschlüsselt werden. Prüfe das Passwort."
+                return
+            }
+
+            pendingBackupRestore = viewModel.prepareBackupRestore(decoded)
+            pendingBackupImportRaw = null
+            backupImportPassword = ""
+            showBackupImportDialog = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
+            val message = "Backup konnte nicht gelesen werden: $detail"
+            if (password == null) scope.launch { snackbarHostState.showSnackbar(message) }
+            else backupPasswordError = message
+        } finally {
+            backupPreviewInProgress = false
         }
     }
 
@@ -488,6 +532,7 @@ fun ExamCountdownScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         backupImportJob?.cancel()
         pendingBackupImportRaw = null
+        pendingBackupRestore = null
         showBackupImportDialog = false
         backupImportPassword = ""
         backupImportJob = scope.launch {
@@ -498,8 +543,12 @@ fun ExamCountdownScreen(
                         ?.use { reader -> readBackupDocument(reader) }
                         ?: error("Datei konnte nicht geöffnet werden.")
                 }
-                pendingBackupImportRaw = raw
-                showBackupImportDialog = true
+                if (BackupCrypto.isEncryptedPayload(raw)) {
+                    pendingBackupImportRaw = raw
+                    showBackupImportDialog = true
+                } else {
+                    showBackupPreview(raw)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -721,7 +770,7 @@ fun ExamCountdownScreen(
         )
     }
 
-    val onSettingsAction: (SettingsAction) -> Unit = { action ->
+    val onSettingsAction: (SettingsAction) -> Unit = settingsAction@{ action ->
         when (action) {
             SettingsAction.SYNC_NOW -> {
                 triggerManualRefresh()
@@ -770,6 +819,10 @@ fun ExamCountdownScreen(
                 showAppLockDialog = true
             }
             SettingsAction.BACKUP_EXPORT -> {
+                if (backupViewModel.backupDocument.isBusy) {
+                    scope.launch { snackbarHostState.showSnackbar("Der Backup-Export läuft bereits.") }
+                    return@settingsAction
+                }
                 backupExportPassword = ""
                 backupExportAllowUnencrypted = false
                 backupExportUnencryptedWarningConfirmed = false
@@ -777,8 +830,8 @@ fun ExamCountdownScreen(
                 showBackupExportDialog = true
             }
             SettingsAction.BACKUP_IMPORT -> {
-                if (backupImportJob?.isActive != true) {
-                    importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                if (backupImportJob?.isActive != true && !backupRestoreInProgress) {
+                    importBackupLauncher.launch(backupImportMimeTypes())
                 }
             }
             SettingsAction.SYNC_STATUS -> Unit // The dedicated switch handles this preference.
@@ -865,7 +918,10 @@ fun ExamCountdownScreen(
                     showBackupExportUnencryptedWarningDialog = false
                 }
             },
-            onDismiss = { showBackupExportDialog = false },
+            onDismiss = {
+                showBackupExportDialog = false
+                backupExportPassword = ""
+            },
             onConfirm = confirmExport@{
                 val exportMode = resolveBackupExportMode(
                     userRequestedUnencrypted = backupExportAllowUnencrypted,
@@ -880,29 +936,9 @@ fun ExamCountdownScreen(
                     return@confirmExport
                 }
                 showBackupExportDialog = false
-                viewModel.exportBackupJson { result ->
-                    result.onSuccess { json ->
-                        runCatching {
-                            if (exportMode == BackupExportMode.UNENCRYPTED) {
-                                json
-                            } else {
-                                BackupCrypto.encrypt(json, backupExportPassword.trim())
-                            }
-                        }.onSuccess { payload ->
-                            pendingBackupJson = payload
-                            val suffix = if (exportMode == BackupExportMode.UNENCRYPTED) "json" else "ecbkp"
-                            exportBackupLauncher.launch(
-                                "examcountdown-backup-${System.currentTimeMillis()}.$suffix"
-                            )
-                        }.onFailure { throwable ->
-                            val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                            scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
-                        }
-                    }.onFailure { throwable ->
-                        val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                        scope.launch { snackbarHostState.showSnackbar("Backup fehlgeschlagen: $error") }
-                    }
-                }
+                val password = backupExportPassword.trim()
+                backupExportPassword = ""
+                backupViewModel.prepareBackupDocument(exportMode, password)
             }
         )
     }
@@ -943,13 +979,18 @@ fun ExamCountdownScreen(
 
     if (showBackupImportDialog) {
         BackupPasswordDialog(
-            title = "Backup Import",
-            message = "Der Import ersetzt vorhandene Prüfungen, Stundenpläne und Termine. " +
-                "Falls die Datei verschlüsselt ist, gib das Passwort ein.",
+            title = "Backup öffnen",
+            message = "Gib das Passwort ein, um eine Vorschau der Sicherung anzuzeigen.",
             password = backupImportPassword,
-            confirmLabel = "Importieren",
-            onPasswordChange = { backupImportPassword = it },
+            confirmLabel = "Vorschau anzeigen",
+            confirmEnabled = backupImportPassword.isNotBlank() && !backupPreviewInProgress,
+            errorMessage = backupPasswordError,
+            onPasswordChange = {
+                backupImportPassword = it
+                backupPasswordError = null
+            },
             onDismiss = {
+                backupImportJob?.cancel()
                 pendingBackupImportRaw = null
                 backupImportPassword = ""
                 showBackupImportDialog = false
@@ -957,34 +998,57 @@ fun ExamCountdownScreen(
             onConfirm = {
                 val raw = pendingBackupImportRaw
                 val password = backupImportPassword
-                showBackupImportDialog = false
-                pendingBackupImportRaw = null
-                backupImportPassword = ""
-                if (raw != null) {
-                    backupImportJob = scope.launch {
-                        val decoded = try {
-                            withContext(Dispatchers.Default) {
-                                if (BackupCrypto.isEncryptedPayload(raw)) BackupCrypto.decrypt(raw, password)
-                                else raw
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            val detail = error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                            snackbarHostState.showSnackbar("Backup konnte nicht entschlüsselt werden: $detail")
-                            return@launch
-                        }
+                if (raw != null && backupImportJob?.isActive != true) {
+                    backupImportJob = scope.launch { showBackupPreview(raw, password) }
+                }
+            }
+        )
+    }
 
-                        viewModel.importBackupJson(decoded) { result ->
-                            result.onSuccess {
-                                scope.launch { snackbarHostState.showSnackbar("Backup importiert.") }
-                            }.onFailure { throwable ->
-                                val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
-                                scope.launch { snackbarHostState.showSnackbar("Import fehlgeschlagen: $error") }
-                            }
+    pendingBackupRestore?.let { prepared ->
+        AlertDialog(
+            onDismissRequest = { pendingBackupRestore = null },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Backup prüfen")
+                    Text(
+                        "Vorhandene Einträge werden ersetzt.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Prüfungen: ${prepared.exams.size}")
+                    Text("Lektionen: ${prepared.lessons.size}")
+                    Text("Termine: ${prepared.events.size}")
+                    Text("Änderungen am Stundenplan: ${prepared.changes.size}")
+                    Text("Einstellungen aus der Sicherung werden übernommen.")
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingBackupRestore = null }) { Text("Abbrechen") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (pendingBackupRestore === prepared && !backupRestoreInProgress) {
+                        pendingBackupRestore = null
+                        backupRestoreInProgress = true
+                        viewModel.restoreBackup(prepared) { result ->
+                            backupRestoreInProgress = false
+                            val message = result.fold(
+                                onSuccess = { "Backup importiert." },
+                                onFailure = { error ->
+                                    "Import fehlgeschlagen: ${error.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"}"
+                                }
+                            )
+                            scope.launch { snackbarHostState.showSnackbar(message) }
                         }
                     }
-                }
+                }) { Text("Wiederherstellen") }
             }
         )
     }

@@ -8,6 +8,7 @@ import com.andrin.examcountdown.data.AppBackup
 import com.andrin.examcountdown.data.AppLockVerificationResult
 import com.andrin.examcountdown.data.CollisionRuleSettings
 import com.andrin.examcountdown.data.ExamRepository
+import com.andrin.examcountdown.data.PreparedBackupRestore
 import com.andrin.examcountdown.data.IcalSyncEngine
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.QuietHoursConfig
@@ -442,18 +443,14 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportBackupJson(onDone: (Result<String>) -> Unit) {
-        viewModelScope.launch {
-            val result = runCatching { repository.exportBackupJson() }
-            onDone(result)
-        }
-    }
+    internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
+        repository.prepareBackupRestore(raw)
 
-    fun importBackupJson(raw: String, onDone: (Result<AppBackup>) -> Unit) {
+    internal fun restoreBackup(prepared: PreparedBackupRestore, onDone: (Result<AppBackup>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
                 val previousExams = repository.readSnapshot()
-                val backup = repository.importBackupJson(raw)
+                val backup = repository.restoreBackup(prepared)
                 val restoredExams = repository.readSnapshot()
                 reminderIdsInvalidatedByRestore(previousExams, restoredExams).forEach { examId ->
                     ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
