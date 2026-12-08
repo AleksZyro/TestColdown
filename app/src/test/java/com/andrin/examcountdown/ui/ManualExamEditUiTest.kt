@@ -36,7 +36,10 @@ class ManualExamEditUiTest {
         compose.setContent {
             ExamCountdownTheme(darkTheme = true) {
                 Surface(Modifier.fillMaxSize()) {
-                    ExamsTabContent(ExamsTabUiState(exams = listOf(displayedExam), showSetupGuideCard = false), onEvent)
+                    ExamsTabContent(
+                        state = ExamsTabUiState(exams = listOf(displayedExam), showSetupGuideCard = false),
+                        onEvent = onEvent
+                    )
                 }
             }
         }
