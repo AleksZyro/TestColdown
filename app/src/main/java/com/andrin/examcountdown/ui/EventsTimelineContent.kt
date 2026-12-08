@@ -996,38 +996,42 @@ private fun AgendaDayTimelineContent(
     }
     val timedItems = remember(dayItems) { dayItems.filter { !it.isAllDay } }
     val allDayItems = remember(dayItems) { dayItems.filter { it.isAllDay } }
-    val dayStartEndText = remember(timedItems, dayItems, schoolZone) {
-        if (timedItems.isNotEmpty()) {
+    val nextMidnight = remember(date, schoolZone) {
+        date.plusDays(1).atStartOfDay(schoolZone).toInstant().toEpochMilli()
+    }
+    // The day view contains timed items on their start date. Use only the
+    // part of an overnight event that belongs to that date for the hour grid.
+    // The item card continues to display the event's actual dates and times.
+    val endWithinDay = remember(timedItems, nextMidnight) {
+        timedItems.maxOfOrNull {
+            (it.endsAtEpochMillis ?: it.startsAtEpochMillis).coerceAtLeast(it.startsAtEpochMillis)
+        }?.coerceAtMost(nextMidnight)
+    }
+    val dayStartEndText = remember(timedItems, allDayItems, schoolZone, endWithinDay, nextMidnight) {
+        if (endWithinDay != null) {
+            val formatter = DateTimeFormatter.ofPattern("HH:mm")
             val startsAt = timedItems.minOf { it.startsAtEpochMillis }
-            val endsAt = timedItems.maxOf { it.endsAtEpochMillis ?: it.startsAtEpochMillis }
-            val startText = Instant.ofEpochMilli(startsAt)
-                .atZone(schoolZone)
-                .toLocalTime()
-                .format(DateTimeFormatter.ofPattern("HH:mm"))
-            val endText = Instant.ofEpochMilli(endsAt)
-                .atZone(schoolZone)
-                .toLocalTime()
-                .format(DateTimeFormatter.ofPattern("HH:mm"))
+            val startText = Instant.ofEpochMilli(startsAt).atZone(schoolZone).format(formatter)
+            val endText = if (endWithinDay == nextMidnight) "24:00" else
+                Instant.ofEpochMilli(endWithinDay).atZone(schoolZone).format(formatter)
             "Tag: $startText - $endText"
-        } else if (dayItems.any { it.isAllDay }) {
+        } else if (allDayItems.isNotEmpty()) {
             "Tag: ganztägige Einträge"
         } else {
             "Keine Einträge"
         }
     }
-    val hoursRange = remember(timedItems, schoolZone) {
-        if (timedItems.isEmpty()) {
+    val hoursRange = remember(timedItems, schoolZone, endWithinDay, nextMidnight) {
+        if (endWithinDay == null) {
             6..22
         } else {
-            val earliest = timedItems.minOf {
+            val startHours = timedItems.map {
                 Instant.ofEpochMilli(it.startsAtEpochMillis).atZone(schoolZone).hour
             }
-            val latest = timedItems.maxOf {
-                Instant.ofEpochMilli(it.endsAtEpochMillis ?: it.startsAtEpochMillis)
-                    .atZone(schoolZone)
-                    .hour
-            }
-            (earliest - 1).coerceAtLeast(0)..(latest + 1).coerceAtMost(23)
+            val endHour = Instant.ofEpochMilli(minOf(endWithinDay, nextMidnight - 1))
+                .atZone(schoolZone).hour
+            val latest = maxOf(startHours.max(), endHour)
+            (startHours.min() - 1).coerceAtLeast(0)..(latest + 1).coerceAtMost(23)
         }
     }
     val hourBuckets = remember(timedItems, schoolZone) {

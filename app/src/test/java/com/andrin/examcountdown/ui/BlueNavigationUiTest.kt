@@ -211,6 +211,40 @@ class BlueNavigationUiTest {
         compose.onNodeWithText("Fiktives Klassenlager").assertDoesNotExist()
     }
 
+    @Test fun agendaDayShowsAnOvernightEventOnItsStartDay() {
+        val zone = SchoolTime.schoolZone
+        val date = LocalDate.of(2026, 10, 24)
+        val noon = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val event = SchoolEvent("overnight", "Fiktive Nachtveranstaltung",
+            startsAtEpochMillis = date.atTime(23, 30).atZone(zone).toInstant().toEpochMilli(),
+            endsAtEpochMillis = date.plusDays(1).atTime(1, 0).atZone(zone).toInstant().toEpochMilli())
+        SchoolTime.nowProvider = { noon }
+        try {
+            compose.setContent {
+                ExamCountdownTheme {
+                    Surface(Modifier.fillMaxSize()) {
+                        EventsTimelineContent(
+                            exams = emptyList(), lessons = emptyList(), events = listOf(event),
+                            hasIcalUrl = true, importEventsEnabled = true,
+                            onOpenIcalImport = {}, onEnableEventsImportAndSync = {},
+                            onAddCustomEvents = {}, onDeleteCustomEvent = {}, onUpdateCustomEvent = {}
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Tag").performScrollTo().performClick()
+            compose.onNodeWithText("Fiktive Nachtveranstaltung").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Tag: 23:30 - 24:00").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("24.10. · 23:30 – 25.10. · 01:00").performScrollTo().assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Nächster Tag").performScrollTo().performClick()
+            compose.onNodeWithText("Keine Einträge").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Fiktive Nachtveranstaltung").assertDoesNotExist()
+        } finally {
+            SchoolTime.resetNowProviderForTest()
+        }
+    }
+
     @Test fun openAgendaRefreshesExpiryAndTodayAtZurichMidnightWithoutNewData() {
         val zone = SchoolTime.schoolZone
         val nextDay = LocalDate.now(zone).plusDays(1)
