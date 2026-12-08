@@ -165,4 +165,91 @@ class SchoolEventIcalImporterTest {
         assertEquals(expectedStart, event.startsAtEpochMillis)
         assertEquals(expectedEnd, event.endsAtEpochMillis)
     }
+
+    @Test
+    fun importFromRaw_keepsExplicitOccurrencesWithSameUidAndStableIdentityWhenMoved() = runBlocking {
+        val now = LocalDate.of(2026, 12, 7).atStartOfDay(zone).toInstant().toEpochMilli()
+        val importer = SchoolEventIcalImporter { now }
+        fun fixture(secondStart: String) = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:outside-activity-series
+            RECURRENCE-ID;TZID=Europe/Zurich:20261208T120000
+            SUMMARY:Schulanlass Treffpunkt
+            DTSTART;TZID=Europe/Zurich:20261208T120000
+            DTEND;TZID=Europe/Zurich:20261208T130000
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:outside-activity-series
+            RECURRENCE-ID;TZID=Europe/Zurich:20261215T120000
+            SUMMARY:Schulanlass Treffpunkt
+            DTSTART;TZID=Europe/Zurich:${secondStart}
+            DTEND;TZID=Europe/Zurich:20261215T150000
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:outside-activity-series
+            RECURRENCE-ID;TZID=Europe/Zurich:20261222T120000
+            STATUS:CANCELLED
+            SUMMARY:Schulanlass Treffpunkt
+            DTSTART;TZID=Europe/Zurich:20261222T120000
+            DTEND;TZID=Europe/Zurich:20261222T130000
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val before = importer.importFromRaw(fixture("20261215T120000")).events
+        val after = importer.importFromRaw(fixture("20261215T140000")).events
+        assertEquals(2, before.size)
+        assertEquals(2, after.size)
+        assertEquals(2, before.map { it.id }.distinct().size)
+        assertEquals(before.map { it.id }, after.map { it.id })
+        assertTrue(before.last().startsAtEpochMillis < after.last().startsAtEpochMillis)
+    }
+
+    @Test
+    fun importFromRaw_explicitOverrideReplacesMasterStartAndLatestCancellationWins() = runBlocking {
+        val now = LocalDate.of(2026, 12, 7).atStartOfDay(zone).toInstant().toEpochMilli()
+        val importer = SchoolEventIcalImporter { now }
+        val raw = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:series-fixture
+            SUMMARY:Schulanlass früherer Start
+            DTSTART;TZID=Europe/Zurich:20261208T120000
+            DTEND;TZID=Europe/Zurich:20261208T130000
+            RRULE:FREQ=WEEKLY;COUNT=3
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:series-fixture
+            RECURRENCE-ID;TZID=Europe/Zurich:20261208T120000
+            SEQUENCE:1
+            SUMMARY:Schulanlass neuer Start
+            DTSTART;TZID=Europe/Zurich:20261208T140000
+            DTEND;TZID=Europe/Zurich:20261208T150000
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:series-fixture
+            RECURRENCE-ID;TZID=Europe/Zurich:20261215T120000
+            SEQUENCE:2
+            STATUS:CANCELLED
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:series-fixture
+            RECURRENCE-ID;TZID=Europe/Zurich:20261215T120000
+            SEQUENCE:1
+            SUMMARY:Schulanlass abgesagt
+            DTSTART;TZID=Europe/Zurich:20261215T120000
+            DTEND;TZID=Europe/Zurich:20261215T130000
+            END:VEVENT
+            END:VCALENDAR
+        """.trimIndent()
+
+        val imported = importer.importFromRaw(raw).events
+        assertEquals(1, imported.size)
+        assertEquals("Schulanlass neuer Start", imported.single().title)
+        assertEquals(LocalDateTime.of(2026, 12, 8, 14, 0).atZone(zone).toInstant().toEpochMilli(),
+            imported.single().startsAtEpochMillis)
+    }
 }

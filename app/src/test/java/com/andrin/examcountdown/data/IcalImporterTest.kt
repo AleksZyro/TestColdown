@@ -88,6 +88,38 @@ class IcalImporterTest {
     }
 
     @Test
+    fun genericExamLabelsRespectWordsAndDoNotUseTheRoomAsEvidence() = runBlocking {
+        fun event(uid: String, summary: String, location: String = "", description: String = "") =
+            listOf(
+                "BEGIN:VEVENT", "UID:$uid", "SUMMARY:$summary", "DTSTART:20990101T110000Z",
+                "LOCATION:$location", "DESCRIPTION:$description", "END:VEVENT"
+            ).joinToString("\n")
+        val raw = listOf(
+            "BEGIN:VCALENDAR",
+            event("a@fixture.invalid", "Prüfungstermin Mathematik"),
+            event("b@fixture.invalid", "Mathematik Prüfung", "Eventraum", "Hinweis zum Termin"),
+            event("c@fixture.invalid", "Protestbewegungen"),
+            event("d@fixture.invalid", "Sportstunde", "Testzentrum"),
+            event("e@fixture.invalid", "Fachbewertung", description = "Mathematik Prüfung"),
+            event("f@fixture.invalid", "Unterricht", description = "Hinweis: Prüfung am Freitag"),
+            event("g@fixture.invalid", "Mathematikprüfung"),
+            event("h@fixture.invalid", "Überprüfung der Anlage"),
+            event("i@fixture.invalid", "Protest"),
+            event("etP_classification@centerboard.ch", "Staatskunde"),
+            event("etT_classification@centerboard.ch", "Mathematik Prüfung"),
+            "END:VCALENDAR"
+        ).joinToString("\n")
+
+        val result = importer.importFromRaw(raw)
+
+        assertEquals(
+            setOf("ical:a@fixture.invalid", "ical:b@fixture.invalid", "ical:e@fixture.invalid", "ical:g@fixture.invalid",
+                "ical:etP_classification@centerboard.ch"),
+            result.exams.map { it.id }.toSet()
+        )
+    }
+
+    @Test
     fun importFromRaw_rejectsHtmlResponse() {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
