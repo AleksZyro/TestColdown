@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.worker
 
 import android.Manifest
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -16,11 +17,19 @@ import com.andrin.examcountdown.R
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderActionReceiver
+import com.andrin.examcountdown.reminder.ExamReminderScheduler
+import com.andrin.examcountdown.reminder.adjustTriggerForQuietHours
 import com.andrin.examcountdown.reminder.selectReminderExam
 import com.andrin.examcountdown.util.formatExamDate
 import java.io.IOException
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+internal enum class ReminderPostResult {
+    Submitted, AppNotificationsDisabled, ReminderChannelDisabled
+}
 
 class ExamReminderWorker(
     appContext: Context,
@@ -32,21 +41,49 @@ class ExamReminderWorker(
         val startsAt = inputData.getLong(KEY_STARTS_AT, -1L)
         if (startsAt <= 0L) return Result.failure()
         if (startsAt <= System.currentTimeMillis()) return Result.success()
-        val exams = try {
-            ExamRepository(applicationContext).readSnapshotForReminder()
+        val repository = ExamRepository(applicationContext)
+        val (exams, quietHours) = try {
+            repository.readSnapshotForReminder() to repository.readQuietHoursConfig()
         } catch (_: IOException) {
             return Result.retry()
         }
-        val exam = selectReminderExam(exams, examId, startsAt, System.currentTimeMillis())
-            ?: return Result.success()
+        val now = System.currentTimeMillis()
+        val reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
+        val exam = selectReminderExam(exams, examId, startsAt, now) ?: return Result.success()
+        // WorkManager may run a planned reminder later than its earliest start.
+        val deliverAt = adjustTriggerForQuietHours(
+            triggerAtMillis = now,
+            examStartMillis = startsAt,
+            enabled = quietHours.enabled,
+            startMinutesOfDay = quietHours.startMinutesOfDay,
+            endMinutesOfDay = quietHours.endMinutesOfDay,
+            zone = ZoneId.systemDefault()
+        ) ?: return Result.success()
+
         currentCoroutineContext().ensureActive()
+        if (deliverAt > now) {
+            return try {
+                // Previously enqueued snoozes only stored a display label.
+                val snooze = inputData.getBoolean(KEY_SNOOZE, false) ||
+                    reminderLabel?.startsWith("Erneut in ", ignoreCase = true) == true ||
+                    reminderLabel?.startsWith("Snooze", ignoreCase = true) == true
+                ExamReminderScheduler.deferDeliveryUntilQuietHoursEnd(
+                    applicationContext, examId, startsAt, deliverAt, now, snooze
+                )
+                Result.success()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Result.retry()
+            }
+        }
         showImmediateNotification(
             context = applicationContext,
             examId = exam.id,
             title = exam.title,
             location = exam.location,
             startsAtMillis = exam.startsAtEpochMillis,
-            reminderLabel = inputData.getString(KEY_REMINDER_LABEL)
+            reminderLabel = reminderLabel
         )
         return Result.success()
     }
@@ -55,8 +92,9 @@ class ExamReminderWorker(
         const val KEY_EXAM_ID = "exam_id"
         const val KEY_STARTS_AT = "starts_at"
         const val KEY_REMINDER_LABEL = "reminder_label"
+        const val KEY_SNOOZE = "is_snooze"
 
-        fun showImmediateNotification(
+        internal fun showImmediateNotification(
             context: Context,
             examId: String,
             title: String,
@@ -64,16 +102,24 @@ class ExamReminderWorker(
             startsAtMillis: Long,
             reminderLabel: String?,
             allowSnooze: Boolean = true
-        ) {
+        ): ReminderPostResult {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionGranted = ContextCompat.checkSelfPermission(
                     context,
                     Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
-                if (!permissionGranted) return
+                if (!permissionGranted) return ReminderPostResult.AppNotificationsDisabled
+            }
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (manager == null || !manager.areNotificationsEnabled()) {
+                return ReminderPostResult.AppNotificationsDisabled
             }
 
             ExamNotificationManager.ensureChannel(context)
+            if (manager.getNotificationChannel(ExamNotificationManager.CHANNEL_ID)
+                    ?.importance == NotificationManager.IMPORTANCE_NONE) {
+                return ReminderPostResult.ReminderChannelDisabled
+            }
 
             val startText = formatExamDate(startsAtMillis)
             val compactLine = listOfNotNull(
@@ -140,6 +186,7 @@ class ExamReminderWorker(
             }
 
             ExamNotificationManager.postReminder(context, examId, notification.build())
+            return ReminderPostResult.Submitted
         }
 
         private fun createSnoozePendingIntent(
