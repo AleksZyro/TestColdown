@@ -129,6 +129,7 @@ internal fun ExamsTabContent(
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
     val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
+    val workload = remember(exams, now) { examWorkload(exams, now) }
     val listExams = remember(filteredExams, nextExam) {
         val heroId = nextExam?.id ?: return@remember filteredExams
         filteredExams.filterNot { it.id == heroId }
@@ -196,11 +197,12 @@ internal fun ExamsTabContent(
                         onOpenIcalImport = onOpenIcalImport,
                         onRefreshNow = onRefreshNow,
                         onOpenHelp = onOpenHelp,
-                        onHide = onHideSetupGuide
+                        onHide = onHideSetupGuide,
+                        onOpenDiagnostics = onOpenSyncDiagnostics
                     )
                 }
             }
-            if (!lastSyncError.isNullOrBlank()) {
+            if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
                 item("sync-issue-empty") {
                     SyncIssueCard(
                         errorText = lastSyncError,
@@ -226,6 +228,15 @@ internal fun ExamsTabContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item("exam-week-workload") {
+            val countLabel = if (workload.next7 == 1) "1 Prüfung" else "${workload.next7} Prüfungen"
+            Text(
+                text = "Nächste 7 Tage (alle Fächer): $countLabel",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         nextExam?.let { exam ->
             item("next-exam-${exam.id}") {
                 NextExamHero(
@@ -266,11 +277,12 @@ internal fun ExamsTabContent(
                     onOpenIcalImport = onOpenIcalImport,
                     onRefreshNow = onRefreshNow,
                     onOpenHelp = onOpenHelp,
-                    onHide = onHideSetupGuide
+                    onHide = onHideSetupGuide,
+                    onOpenDiagnostics = onOpenSyncDiagnostics
                 )
             }
         }
-        if (!lastSyncError.isNullOrBlank()) {
+        if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
             item("sync-issue") {
                 SyncIssueCard(
                     errorText = lastSyncError,
@@ -287,7 +299,7 @@ internal fun ExamsTabContent(
                 ExamInsightsCard(
                     exams = exams,
                     visibleCount = filteredExams.size,
-                    now = now
+                    next30Count = workload.next30
                 )
             }
             if (collisionCount > 0) {

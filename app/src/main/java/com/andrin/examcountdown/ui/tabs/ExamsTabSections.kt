@@ -78,9 +78,8 @@ import com.andrin.examcountdown.util.formatReminderLeadTime
 internal fun ExamInsightsCard(
     exams: List<Exam>,
     visibleCount: Int,
-    now: Long
+    next30Count: Int
 ) {
-    val workload = remember(exams, now) { examWorkload(exams, now) }
     val subjectCount = exams.mapNotNull { it.subject?.trim()?.takeIf(String::isNotBlank) }.distinct().size
     val subjectCountLabel = if (subjectCount == 1) "1 Fach" else "$subjectCount Fächer"
 
@@ -106,7 +105,7 @@ internal fun ExamInsightsCard(
             )
 
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val metrics = listOf("Sichtbar" to visibleCount, "7 Tage" to workload.next7, "30 Tage" to workload.next30)
+                val metrics = listOf("Sichtbar" to visibleCount, "30 Tage" to next30Count)
                 if (maxWidth / LocalDensity.current.fontScale < 240.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         metrics.forEach { (label, value) ->
@@ -122,7 +121,7 @@ internal fun ExamInsightsCard(
                 }
             }
             Text(
-                text = "7 und 30 Tage: gesamter Kalender · $subjectCountLabel",
+                text = "30 Tage: gesamter Kalender · $subjectCountLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -141,7 +140,8 @@ internal fun SetupGuideCard(
     onOpenIcalImport: () -> Unit,
     onRefreshNow: () -> Unit,
     onOpenHelp: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val hasError = !lastSyncError.isNullOrBlank() || shouldSuggestLinkRepair
     val actionText = when {
@@ -235,6 +235,27 @@ internal fun SetupGuideCard(
                     Text("Hilfe")
                 }
             }, minimumFieldWidth = 168.dp)
+            if (hasError && onOpenDiagnostics != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasIcalUrl && shouldSuggestLinkRepair) {
+                        TextButton(
+                            onClick = onRefreshNow,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Erneut versuchen")
+                        }
+                    }
+                    TextButton(
+                        onClick = onOpenDiagnostics,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Diagnose öffnen")
+                    }
+                }
+            }
             TextButton(
                 onClick = onHide,
                 modifier = Modifier.align(Alignment.End)
