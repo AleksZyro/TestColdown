@@ -531,7 +531,9 @@ fun EventsTimelineContent(
                     today = today,
                     onPreviousDay = { dayFocusEpochDay -= 1L },
                     onNextDay = { dayFocusEpochDay += 1L },
-                    onJumpToToday = { dayFocusEpochDay = today.toEpochDay() },
+                    onJumpToToday = {
+                        dayFocusEpochDay = schoolPickerTime(SchoolTime.nowMillis()).toLocalDate().toEpochDay()
+                    },
                     onAddEvent = {
                         val startAt = selectedDayForTimeline
                             .atTime(17, 0)
@@ -685,8 +687,9 @@ private fun AgendaMonthContent(
                 ) {
                     TextButton(
                         onClick = {
-                            monthAnchorEpochDay = today.withDayOfMonth(1).toEpochDay()
-                            selectedEpochDay = today.toEpochDay()
+                            val currentDay = schoolPickerTime(SchoolTime.nowMillis()).toLocalDate()
+                            monthAnchorEpochDay = currentDay.withDayOfMonth(1).toEpochDay()
+                            selectedEpochDay = currentDay.toEpochDay()
                         }
                     ) {
                         Text("Heute")
