@@ -63,7 +63,11 @@ internal fun AppInformationDialog(page: AppInformationPage, onDismiss: () -> Uni
 /** Paragraphs are individually selectable and lazily laid out, including long dependency notices. */
 @Composable
 internal fun AppInformationContent(page: AppInformationPage, document: String, onDismiss: () -> Unit, onPersonalize: () -> Unit) {
-    val paragraphs = remember(document) { document.split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() } }
+    val paragraphs = remember(document) {
+        document.replace("\r\n", "\n").replace('\r', '\n')
+            .split(Regex("\\n\\s*\\n"))
+            .filter { it.isNotBlank() }
+    }
     Scaffold(modifier = Modifier.fillMaxSize(), topBar = {
         // The bar grows with system font size; a fixed-height TopAppBar clips wrapped titles.
         Surface(color = MaterialTheme.colorScheme.surface) {

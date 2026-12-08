@@ -50,11 +50,12 @@ class AppInformationUiTest {
     @Test fun largeTextPolicyIsScrollableOfflineAndCanBeClosed() {
         var view: View? = null
         var closed = false
+        val privacy = asset(AppInformationPage.PRIVACY).replace("\r\n", "\n").replace("\n", "\r\n")
         compose.setContent {
             view = LocalView.current
             CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
                 ExamCountdownTheme(accessibilityMode = true) {
-                    AppInformationContent(AppInformationPage.PRIVACY, asset(AppInformationPage.PRIVACY), { closed = true }, {})
+                    AppInformationContent(AppInformationPage.PRIVACY, privacy, { closed = true }, {})
                 }
             }
         }
@@ -63,7 +64,8 @@ class AppInformationUiTest {
         assertTrue(heading.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts))
         assertFalse(layouts.single().hasVisualOverflow)
         assertTrue("The large-font heading must fit its visible bounds", layouts.single().size.height <= heading.boundsInRoot.height)
-        compose.onNodeWithText("Projekt und Kontakt").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("app-information-list").performScrollToNode(hasText("Projekt und Kontakt"))
+        compose.onNodeWithText("Projekt und Kontakt").assertIsDisplayed()
         screenshot(requireNotNull(view), "privacy-large-text")
         compose.onNodeWithTag("app-information-list").performScrollToNode(hasText("Export, Teilen und Sicherungen"))
         compose.onNodeWithText("Export, Teilen und Sicherungen").assertIsDisplayed()
