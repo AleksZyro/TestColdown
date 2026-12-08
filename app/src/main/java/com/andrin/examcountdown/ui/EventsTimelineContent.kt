@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -58,11 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.SchoolEventType
@@ -74,6 +78,8 @@ import com.andrin.examcountdown.util.agendaStartAtTime
 import com.andrin.examcountdown.util.agendaStartOnDate
 import com.andrin.examcountdown.util.formatCountdown
 import com.andrin.examcountdown.util.formatExamDateShort
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -178,9 +184,10 @@ fun EventsTimelineContent(
     var showAddCustomEventDialog by rememberSaveable { mutableStateOf(false) }
     var eventDialogInitialStartsAtMillis by rememberSaveable { mutableStateOf<Long?>(null) }
     var editingEventId by rememberSaveable { mutableStateOf<String?>(null) }
-    val todayEpochDay = remember { LocalDate.now(ZoneId.of("Europe/Zurich")).toEpochDay() }
-    var dayFocusEpochDay by rememberSaveable { mutableStateOf(todayEpochDay) }
-    val schoolZone = remember { ZoneId.of("Europe/Zurich") }
+    val schoolZone = SchoolTime.schoolZone
+    var dayFocusEpochDay by rememberSaveable {
+        mutableStateOf(Instant.ofEpochMilli(SchoolTime.nowMillis()).atZone(schoolZone).toLocalDate().toEpochDay())
+    }
     val editingEvent = remember(editingEventId, events) {
         editingEventId?.let { id -> events.firstOrNull { it.id == id } }
     }
@@ -243,8 +250,33 @@ fun EventsTimelineContent(
         }.sortedBy { it.startsAtEpochMillis }
     }
 
-    val filteredItems = remember(items, sourceFilter, searchQuery) {
-        val now = SchoolTime.nowMillis()
+    val expirationTimes = remember(items) {
+        items.mapNotNull { item ->
+            val end = item.endsAtEpochMillis ?: item.startsAtEpochMillis
+            when {
+                end > item.startsAtEpochMillis -> end
+                end < Long.MAX_VALUE -> end + 1
+                else -> null
+            }
+        }.sorted()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val now by produceState(SchoolTime.nowMillis(), expirationTimes, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val current = SchoolTime.nowMillis()
+                value = current
+                val nextMidnight = Instant.ofEpochMilli(current).atZone(schoolZone).toLocalDate()
+                    .plusDays(1).atStartOfDay(schoolZone).toInstant().toEpochMilli()
+                val nextExpiration = expirationTimes.firstOrNull { it > current } ?: nextMidnight
+                // Re-read the wall clock after resumes or a system time adjustment.
+                delay((minOf(nextMidnight, nextExpiration) - current).coerceIn(1L, 60_000L))
+            }
+        }
+    }
+    val today = remember(now) { Instant.ofEpochMilli(now).atZone(schoolZone).toLocalDate() }
+
+    val filteredItems = remember(items, sourceFilter, searchQuery, now) {
         val query = searchQuery.trim().lowercase(Locale.ROOT)
 
         items.filter { item ->
@@ -255,7 +287,8 @@ fun EventsTimelineContent(
                 CalendarSourceFilter.EVENTS_ONLY -> item.kind == CalendarItemKind.EVENT
             }
             val itemEnd = item.endsAtEpochMillis ?: item.startsAtEpochMillis
-            val matchesWindow = itemEnd >= now
+            val matchesWindow = itemEnd > now ||
+                (itemEnd == now && itemEnd <= item.startsAtEpochMillis)
             val matchesQuery = query.isBlank() || listOf(
                 item.title,
                 item.subtitle,
@@ -482,6 +515,7 @@ fun EventsTimelineContent(
                 AgendaMonthContent(
                     items = filteredItems,
                     schoolZone = schoolZone,
+                    today = today,
                     onOpenDay = { day ->
                         dayFocusEpochDay = day.toEpochDay()
                         layoutMode = AgendaLayoutMode.DAY
@@ -494,9 +528,10 @@ fun EventsTimelineContent(
                     date = selectedDayForTimeline,
                     items = filteredItems,
                     schoolZone = schoolZone,
+                    today = today,
                     onPreviousDay = { dayFocusEpochDay -= 1L },
                     onNextDay = { dayFocusEpochDay += 1L },
-                    onJumpToToday = { dayFocusEpochDay = todayEpochDay },
+                    onJumpToToday = { dayFocusEpochDay = today.toEpochDay() },
                     onAddEvent = {
                         val startAt = selectedDayForTimeline
                             .atTime(17, 0)
@@ -531,9 +566,9 @@ fun EventsTimelineContent(
 private fun AgendaMonthContent(
     items: List<CalendarTimelineItem>,
     schoolZone: ZoneId,
+    today: LocalDate,
     onOpenDay: (LocalDate) -> Unit
 ) {
-    val today = remember { LocalDate.now(schoolZone) }
     var monthAnchorEpochDay by rememberSaveable { mutableStateOf(today.withDayOfMonth(1).toEpochDay()) }
     var selectedEpochDay by rememberSaveable { mutableStateOf(today.toEpochDay()) }
     val month = remember(monthAnchorEpochDay) { YearMonth.from(LocalDate.ofEpochDay(monthAnchorEpochDay)) }
@@ -545,11 +580,20 @@ private fun AgendaMonthContent(
         }
     }
 
-    val itemsByDate = remember(items, schoolZone) {
-        items.groupBy { item ->
-            Instant.ofEpochMilli(item.startsAtEpochMillis)
-                .atZone(schoolZone)
-                .toLocalDate()
+    val itemsByDate = remember(items, schoolZone, month) {
+        val firstVisibleDay = month.atDay(1)
+        val lastVisibleDay = month.atEndOfMonth()
+        buildMap<LocalDate, MutableList<CalendarTimelineItem>> {
+            items.forEach { item ->
+                val dates = agendaLocalDays(item.startsAtEpochMillis, item.endsAtEpochMillis, item.isAllDay, schoolZone)
+                var day = maxOf(dates.start, firstVisibleDay)
+                val lastDay = minOf(dates.endInclusive, lastVisibleDay)
+                while (day <= lastDay) {
+                    getOrPut(day) { mutableListOf() }.add(item)
+                    if (day == lastDay) break
+                    day = day.plusDays(1)
+                }
+            }
         }
     }
     val dayTimeBounds = remember(itemsByDate) {
@@ -934,6 +978,7 @@ private fun AgendaDayTimelineContent(
     date: LocalDate,
     items: List<CalendarTimelineItem>,
     schoolZone: ZoneId,
+    today: LocalDate,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onJumpToToday: () -> Unit,
@@ -943,9 +988,7 @@ private fun AgendaDayTimelineContent(
 ) {
     val dayItems = remember(items, date, schoolZone) {
         items.filter { item ->
-            Instant.ofEpochMilli(item.startsAtEpochMillis)
-                .atZone(schoolZone)
-                .toLocalDate() == date
+            date in agendaLocalDays(item.startsAtEpochMillis, item.endsAtEpochMillis, item.isAllDay, schoolZone)
         }.sortedBy { it.startsAtEpochMillis }
     }
     val timedItems = remember(dayItems) { dayItems.filter { !it.isAllDay } }
@@ -991,8 +1034,6 @@ private fun AgendaDayTimelineContent(
                 .hour
         }
     }
-    val today = remember { LocalDate.now(schoolZone) }
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -1564,9 +1605,7 @@ internal fun formatAgendaTimeLabel(
     isAllDay: Boolean,
     schoolZone: ZoneId
 ): String {
-    if (isAllDay) return formatAllDayLabel(
-        startsAtMillis, endsAtMillis ?: (startsAtMillis + 86_400_000L), schoolZone
-    )
+    if (isAllDay) return formatAllDayLabel(agendaLocalDays(startsAtMillis, endsAtMillis, true, schoolZone))
     val start = Instant.ofEpochMilli(startsAtMillis).atZone(schoolZone)
     val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
     val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY)
@@ -1662,10 +1701,24 @@ private fun eventTypeColor(type: SchoolEventType?): Color {
     }
 }
 
-private fun formatAllDayLabel(startsAtMillis: Long, endsAtMillis: Long, zoneId: ZoneId): String {
+internal fun agendaLocalDays(
+    startsAtMillis: Long,
+    endsAtMillis: Long?,
+    isAllDay: Boolean,
+    zoneId: ZoneId
+): ClosedRange<LocalDate> {
     val startDate = Instant.ofEpochMilli(startsAtMillis).atZone(zoneId).toLocalDate()
-    val endDateExclusive = Instant.ofEpochMilli(endsAtMillis).atZone(zoneId).toLocalDate()
-    val endDateInclusive = if (endDateExclusive > startDate) endDateExclusive.minusDays(1) else startDate
+    // Date-only events cover every local day in [start, end). A start without a
+    // valid end, and a timed item, stay on their original start date.
+    val endDateInclusive = if (isAllDay && endsAtMillis != null && endsAtMillis > startsAtMillis) {
+        Instant.ofEpochMilli(endsAtMillis).minusNanos(1).atZone(zoneId).toLocalDate()
+    } else startDate
+    return startDate..endDateInclusive
+}
+
+private fun formatAllDayLabel(days: ClosedRange<LocalDate>): String {
+    val startDate = days.start
+    val endDateInclusive = days.endInclusive
     val dateFormatter = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
     return if (startDate == endDateInclusive) {
         "${startDate.format(dateFormatter)} · Ganztägig"

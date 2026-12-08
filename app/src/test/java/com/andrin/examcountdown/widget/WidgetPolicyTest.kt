@@ -47,6 +47,29 @@ class WidgetPolicyTest {
         assertTrue(widgetDetails(event, WidgetConfig()).contains("Ganztägig"))
     }
 
+    @Test fun allDayWidgetTextShowsLastIncludedSchoolDateAcrossTheClockChange() {
+        val trip = WidgetTimelineItem(
+            "trip", "Fiktiver Termin", Instant.parse("2026-10-23T22:00:00Z").toEpochMilli(),
+            Instant.parse("2026-10-26T23:00:00Z").toEpochMilli(), WidgetItemKind.EVENT,
+            location = "Fiktive Aula", isAllDay = true
+        )
+
+        assertEquals("24.10.–26.10. · Ganztägig", widgetDetails(trip, WidgetConfig(privacyMode = true)))
+        assertEquals("Ganztägig bis 26.10. · Fiktive Aula", widgetTimeDetails(trip, WidgetConfig()))
+        assertFalse(widgetDetails(trip, WidgetConfig()).contains("27.10"))
+    }
+
+    @Test fun oneAllDayEventRemainsOneDayEvenWhenTheClockDayHas25Hours() {
+        val day = WidgetTimelineItem(
+            "single-day", "Fiktiver Termin", Instant.parse("2026-10-24T22:00:00Z").toEpochMilli(),
+            Instant.parse("2026-10-25T23:00:00Z").toEpochMilli(), WidgetItemKind.EVENT, isAllDay = true
+        )
+
+        assertEquals("Ganztägig", widgetTimeDetails(day, WidgetConfig()))
+        assertTrue(widgetDetails(day, WidgetConfig()).contains("25.10"))
+        assertFalse(widgetDetails(day, WidgetConfig()).contains("26.10"))
+    }
+
     @Test fun rowCapacityFitsAvailableHeightAndIncreasesWithResize() {
         assertEquals(1, widgetRowLimit(220, false))
         assertTrue(widgetRowLimit(440, false) > widgetRowLimit(220, false))

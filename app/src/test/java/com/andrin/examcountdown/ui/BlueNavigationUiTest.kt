@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsOn
@@ -54,6 +55,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /** Native component checks with synthetic data; no external service or dialog-save claims. */
 @RunWith(RobolectricTestRunner::class)
@@ -170,6 +175,77 @@ class BlueNavigationUiTest {
         compose.onNodeWithText("2 Einträge").assertIsDisplayed()
         compose.onNodeWithText("Liste").assertIsSelected()
         compose.onNodeWithText("Event-Import aktivieren").assertDoesNotExist()
+    }
+
+    @Test fun agendaShowsTheSecondDayOfAnAllDayEventButNotItsExclusiveEnd() {
+        val zone = SchoolTime.schoolZone
+        val start = LocalDate.now(zone).plusMonths(1).withDayOfMonth(4)
+        val exclusiveEnd = start.plusDays(2)
+        fun localMidnight(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        compose.setContent {
+            renderedView = LocalView.current
+            ExamCountdownTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    EventsTimelineContent(
+                        exams = emptyList(), lessons = emptyList(),
+                        events = listOf(SchoolEvent("synthetic-trip", "Fiktives Klassenlager",
+                            startsAtEpochMillis = localMidnight(start),
+                            endsAtEpochMillis = localMidnight(exclusiveEnd), isAllDay = true)),
+                        hasIcalUrl = true, importEventsEnabled = true,
+                        onOpenIcalImport = {}, onEnableEventsImportAndSync = {},
+                        onAddCustomEvents = {}, onDeleteCustomEvent = {}, onUpdateCustomEvent = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Kalender").performClick()
+        compose.onNodeWithContentDescription("Nächster Monat").performScrollTo().performClick()
+        val secondDay = compose.onNode(hasText("5") and hasClickAction())
+        secondDay.performScrollTo().assert(hasText("1"))
+        screenshot("agenda-multiday-month")
+        secondDay.performClick()
+        compose.onNodeWithText("Fiktives Klassenlager").performScrollTo().assertIsDisplayed()
+        screenshot("agenda-multiday-day")
+        compose.onNodeWithContentDescription("Nächster Tag").performScrollTo().performClick()
+        compose.onNodeWithText("Keine Einträge").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fiktives Klassenlager").assertDoesNotExist()
+    }
+
+    @Test fun openAgendaRefreshesExpiryAndTodayAtZurichMidnightWithoutNewData() {
+        val zone = SchoolTime.schoolZone
+        val nextDay = LocalDate.now(zone).plusDays(1)
+        val midnight = nextDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val now = AtomicLong(midnight - 100)
+        val exams = listOf(Exam("future", "Fiktive Prüfung", startsAtEpochMillis = midnight + 3_600_000))
+        val events = listOf(SchoolEvent("ends", "Fiktiver Termin",
+            startsAtEpochMillis = midnight - 3_600_000, endsAtEpochMillis = midnight))
+        SchoolTime.nowProvider = now::get
+        try {
+            compose.setContent {
+                ExamCountdownTheme {
+                    Surface(Modifier.fillMaxSize()) {
+                        EventsTimelineContent(
+                            exams = exams, lessons = emptyList(), events = events,
+                            hasIcalUrl = true, importEventsEnabled = true,
+                            onOpenIcalImport = {}, onEnableEventsImportAndSync = {},
+                            onAddCustomEvents = {}, onDeleteCustomEvent = {}, onUpdateCustomEvent = {}
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Liste").performClick()
+            compose.onNodeWithText("2 Einträge").assertIsDisplayed()
+            now.set(midnight)
+            compose.mainClock.advanceTimeBy(240)
+
+            compose.onNodeWithText("1 Eintrag").assertIsDisplayed()
+            compose.onNodeWithText("Kalender").performClick()
+            compose.onNodeWithText("Heute").performScrollTo().performClick()
+            val todayLabel = nextDay.format(DateTimeFormatter.ofPattern("EEE, dd.MM.", Locale.GERMAN))
+            compose.onNodeWithText(todayLabel).assertIsDisplayed()
+        } finally {
+            SchoolTime.resetNowProviderForTest()
+        }
     }
 
     @Test fun settingsOverviewAndWholeToggleRowAreAccessible() {
