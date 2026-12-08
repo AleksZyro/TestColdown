@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Schedule
@@ -561,6 +562,13 @@ private fun examDeleteDescription(exam: Exam, presentation: ExamPresentation): S
     ).joinToString(prefix = "Prüfung löschen: ")
 
 @Composable
+private fun EditExamButton(title: String, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick) {
+        Icon(Icons.Outlined.Edit, contentDescription = "Prüfung «$title» bearbeiten")
+    }
+}
+
+@Composable
 internal fun NextExamHero(
     sectionTitle: String,
     exam: Exam,
@@ -568,6 +576,7 @@ internal fun NextExamHero(
     now: Long,
     collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -598,6 +607,7 @@ internal fun NextExamHero(
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f).semantics { heading() }
                     )
+                    if (onEdit != null) EditExamButton(presentation.title, onEdit)
                     FilledTonalIconButton(
                         onClick = onDelete,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -768,6 +778,7 @@ internal fun ExamCard(
     now: Long,
     collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit
 ) {
     Card(
@@ -823,6 +834,7 @@ internal fun ExamCard(
                         contentDescription = "Lernzeit für «${presentation.title}» planen"
                     )
                 }
+                if (onEdit != null) EditExamButton(presentation.title, onEdit)
                 FilledTonalIconButton(
                     onClick = onDelete,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(

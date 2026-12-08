@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.model.isManual
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableLesson
@@ -55,9 +56,25 @@ internal class ExamSnapshotStore(
         }
     }
 
+    suspend fun updateManualExam(original: Exam, updated: Exam): Boolean {
+        if (!original.isManual || updated.id != original.id) return false
+        var matched = false
+        dataStore.edit { preferences ->
+            val current = decodeExams(preferences[examsKey])
+            val index = current.indexOf(original)
+            matched = index >= 0
+            if (matched && original != updated) {
+                val exams = current.toMutableList()
+                exams[index] = updated
+                preferences[examsKey] = json.encodeToString(exams.sortedBy { it.startsAtEpochMillis })
+            }
+        }
+        return matched
+    }
+
     suspend fun replaceIcalImportedExams(imported: List<Exam>) {
         updateExams { current ->
-            val manualExams = current.filterNot { it.id.startsWith("ical:") }
+            val manualExams = current.filter { it.isManual }
             (manualExams + imported)
                 .sortedBy { it.startsAtEpochMillis }
         }
@@ -70,7 +87,7 @@ internal class ExamSnapshotStore(
     ) {
         dataStore.edit { preferences ->
             val currentExams = decodeExams(preferences[examsKey])
-            val manualExams = currentExams.filterNot { it.id.startsWith("ical:") }
+            val manualExams = currentExams.filter { it.isManual }
             val mergedExams = (manualExams + importedExams)
                 .distinctBy { it.id }
                 .sortedBy { it.startsAtEpochMillis }

@@ -14,3 +14,5 @@ data class Exam(
     val reminderMinutesBefore: Long? = null,
     val reminderLeadTimesMinutes: List<Long> = emptyList()
 )
+
+internal val Exam.isManual: Boolean get() = !id.startsWith("ical:")

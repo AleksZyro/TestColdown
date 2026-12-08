@@ -9,6 +9,7 @@ sealed interface ExamsTabEvent {
     data object OpenSyncDiagnostics : ExamsTabEvent
     data object HideSetupGuide : ExamsTabEvent
     data object AddExam : ExamsTabEvent
+    data class EditExam(val exam: Exam) : ExamsTabEvent
     data class PlanStudy(val exam: Exam) : ExamsTabEvent
     data class DeleteExam(val exam: Exam) : ExamsTabEvent
 }
