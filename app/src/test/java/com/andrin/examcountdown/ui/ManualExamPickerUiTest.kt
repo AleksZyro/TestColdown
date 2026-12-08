@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.os.Looper
+import android.widget.TextView
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,7 +17,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -40,8 +40,8 @@ class ManualExamPickerUiTest {
 
             assertNull(selected)
             assertEquals(
-                "Diese Uhrzeit gibt es wegen der Zeitumstellung nicht. Wähle eine andere Uhrzeit.",
-                ShadowToast.getTextOfLatestToast()
+                "Diese Uhrzeit gibt es in Zürich wegen der Zeitumstellung nicht. Wähle eine andere Uhrzeit.",
+                (ShadowDialog.getLatestDialog() as AlertDialog).findViewById<TextView>(android.R.id.message)?.text?.toString()
             )
         } finally {
             controller.pause().stop().destroy()
