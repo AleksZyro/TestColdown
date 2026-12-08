@@ -236,6 +236,7 @@ class BlueNavigationUiTest {
             compose.onNodeWithText("Fiktive Nachtveranstaltung").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Tag: 23:30 - 24:00").performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("24.10. · 23:30 – 25.10. · 01:00").performScrollTo().assertIsDisplayed()
+            screenshot("agenda-overnight-start-day")
 
             compose.onNodeWithContentDescription("Nächster Tag").performScrollTo().performClick()
             compose.onNodeWithText("Keine Einträge").performScrollTo().assertIsDisplayed()
