@@ -4,6 +4,8 @@ import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableChangeEntry
 import com.andrin.examcountdown.model.TimetableLesson
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -13,10 +15,11 @@ data class QuietHoursConfig(
     val endMinutesOfDay: Int = 7 * 60
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class AppBackup(
-    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
-    val exportedAtEpochMillis: Long = System.currentTimeMillis(),
+    @EncodeDefault val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    @EncodeDefault val exportedAtEpochMillis: Long = System.currentTimeMillis(),
     val exams: List<Exam> = emptyList(),
     val lessons: List<TimetableLesson> = emptyList(),
     val events: List<SchoolEvent> = emptyList(),

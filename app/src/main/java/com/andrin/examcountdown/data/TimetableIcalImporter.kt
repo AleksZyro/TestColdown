@@ -4,12 +4,9 @@ import com.andrin.examcountdown.model.TimetableLesson
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -115,6 +112,7 @@ class TimetableIcalImporter {
         val events = mutableListOf<ParsedIcalEvent>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
         var summary: String? = null
         var description: String? = null
@@ -123,10 +121,18 @@ class TimetableIcalImporter {
         var endsAt: ParsedDateTime? = null
         var durationMillis: Long? = null
 
-        lines.forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, end, duration ->
+            val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
+                ?: return@latestStandaloneIcalEventLines false
+            val endDate = end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) }
+            val endMillis = endDate?.epochMillis
+                ?: duration?.let(::parseDuration)?.let { startDate.epochMillis + it }
+            (endMillis != null && endMillis > startDate.epochMillis)
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
                     summary = null
                     description = null
@@ -147,7 +153,7 @@ class TimetableIcalImporter {
                         }
                     }
 
-                    if (inEvent && start != null && end != null && !summary.isNullOrBlank()) {
+                    if (inEvent && !cancelled && start != null && end != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
                             summary = summary.orEmpty(),
@@ -165,19 +171,14 @@ class TimetableIcalImporter {
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
+                        "SUMMARY" -> summary = decodeIcalText(value)
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> location = decodeIcalText(value)
                         "DTSTART" -> startsAt = parseDateTime(
                             value = value,
                             tzid = params["TZID"],
@@ -431,21 +432,6 @@ class TimetableIcalImporter {
         return output
     }
 
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
-    }
-
     private fun parseDateTime(value: String, tzid: String?, valueType: String?): ParsedDateTime? {
         if (valueType.equals("DATE", ignoreCase = true) || value.length == 8) {
             return runCatching {
@@ -457,34 +443,8 @@ class TimetableIcalImporter {
             }.getOrNull()
         }
 
-        if (value.endsWith("Z")) {
-            val utcFormatter = DateTimeFormatterBuilder()
-                .appendPattern("yyyyMMdd'T'HHmm")
-                .optionalStart().appendPattern("ss").optionalEnd()
-                .appendLiteral('Z')
-                .toFormatter(Locale.ROOT)
-
-            return runCatching {
-                val localDateTime = LocalDateTime.parse(value, utcFormatter)
-                ParsedDateTime(
-                    epochMillis = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
-                    isDateOnly = false
-                )
-            }.getOrNull()
-        }
-
-        val localFormatter = DateTimeFormatterBuilder()
-            .appendPattern("yyyyMMdd'T'HHmm")
-            .optionalStart().appendPattern("ss").optionalEnd()
-            .toFormatter(Locale.ROOT)
-
-        return runCatching {
-            val localDateTime = LocalDateTime.parse(value, localFormatter)
-            ParsedDateTime(
-                epochMillis = localDateTime.atZone(resolveZone(tzid)).toInstant().toEpochMilli(),
-                isDateOnly = false
-            )
-        }.getOrNull()
+        return parseIcalTimedMillis(value) { resolveZone(tzid) }
+            ?.let { ParsedDateTime(it, isDateOnly = false) }
     }
 
     private fun parseDuration(value: String): Long? {
@@ -496,13 +456,4 @@ class TimetableIcalImporter {
         return runCatching { ZoneId.of(tzid) }.getOrDefault(schoolZone)
     }
 
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
-    }
 }

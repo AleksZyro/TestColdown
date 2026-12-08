@@ -34,7 +34,7 @@ Titel und Zeiten können in Benachrichtigungen und Widgets auf dem Startbildschi
 
 ## Export, Teilen und Sicherungen
 
-CSV, PDF und Sicherungen können persönliche Daten enthalten. Du bestimmst Speicherort und Empfänger. Ein gewählter Cloud-Dienst oder eine andere App kann diese Dateien erhalten. Sicherungen können mit einem Passwort verschlüsselt werden; ein unverschlüsselter Export ist nur nach ausdrücklicher Warnung möglich. Bewahre Passwort und Datei sicher auf. Die App kann eine bereits geteilte Datei nicht zurückholen.
+CSV, PDF und Sicherungen können persönliche Daten enthalten. Im CSV kennzeichnet die App ungewöhnliche Texte, die Tabellenprogramme als Formel lesen könnten, mit «Text:». Originalwerte in der App und in Sicherungen bleiben unverändert. Du bestimmst Speicherort und Empfänger. Ein gewählter Cloud-Dienst oder eine andere App kann diese Dateien erhalten. Sicherungen können mit einem Passwort verschlüsselt werden; ein unverschlüsselter Export ist nur nach ausdrücklicher Warnung möglich. Bewahre Passwort und Datei sicher auf. Die App kann eine bereits geteilte Datei nicht zurückholen.
 
 ## Deine Kontrolle und Löschung
 

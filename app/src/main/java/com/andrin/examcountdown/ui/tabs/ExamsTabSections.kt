@@ -78,9 +78,8 @@ import com.andrin.examcountdown.util.formatReminderLeadTime
 internal fun ExamInsightsCard(
     exams: List<Exam>,
     visibleCount: Int,
-    now: Long
+    next30Count: Int
 ) {
-    val workload = remember(exams, now) { examWorkload(exams, now) }
     val subjectCount = exams.mapNotNull { it.subject?.trim()?.takeIf(String::isNotBlank) }.distinct().size
     val subjectCountLabel = if (subjectCount == 1) "1 Fach" else "$subjectCount Fächer"
 
@@ -106,7 +105,7 @@ internal fun ExamInsightsCard(
             )
 
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val metrics = listOf("Sichtbar" to visibleCount, "7 Tage" to workload.next7, "30 Tage" to workload.next30)
+                val metrics = listOf("Sichtbar" to visibleCount, "30 Tage" to next30Count)
                 if (maxWidth / LocalDensity.current.fontScale < 240.dp) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         metrics.forEach { (label, value) ->
@@ -122,7 +121,7 @@ internal fun ExamInsightsCard(
                 }
             }
             Text(
-                text = "7 und 30 Tage: gesamter Kalender · $subjectCountLabel",
+                text = "30 Tage: gesamter Kalender · $subjectCountLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -141,7 +140,8 @@ internal fun SetupGuideCard(
     onOpenIcalImport: () -> Unit,
     onRefreshNow: () -> Unit,
     onOpenHelp: () -> Unit,
-    onHide: () -> Unit
+    onHide: () -> Unit,
+    onOpenDiagnostics: (() -> Unit)? = null
 ) {
     val hasError = !lastSyncError.isNullOrBlank() || shouldSuggestLinkRepair
     val actionText = when {
@@ -235,6 +235,27 @@ internal fun SetupGuideCard(
                     Text("Hilfe")
                 }
             }, minimumFieldWidth = 168.dp)
+            if (hasError && onOpenDiagnostics != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasIcalUrl && shouldSuggestLinkRepair) {
+                        TextButton(
+                            onClick = onRefreshNow,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Erneut versuchen")
+                        }
+                    }
+                    TextButton(
+                        onClick = onOpenDiagnostics,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("Diagnose öffnen")
+                    }
+                }
+            }
             TextButton(
                 onClick = onHide,
                 modifier = Modifier.align(Alignment.End)
@@ -531,12 +552,21 @@ internal fun NoExamResultsCard(
     }
 }
 
+private fun examDeleteDescription(exam: Exam, presentation: ExamPresentation): String =
+    listOfNotNull(
+        presentation.title,
+        presentation.subject?.takeIf { it.isNotBlank() },
+        formatExamDate(exam.startsAtEpochMillis),
+        exam.location?.takeIf { it.isNotBlank() }
+    ).joinToString(prefix = "Prüfung löschen: ")
+
 @Composable
 internal fun NextExamHero(
     sectionTitle: String,
     exam: Exam,
     presentation: ExamPresentation,
     now: Long,
+    collisions: List<ExamCollision>,
     onPlanStudy: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -577,7 +607,7 @@ internal fun NextExamHero(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Prüfung «${presentation.title}» löschen"
+                            contentDescription = examDeleteDescription(exam, presentation)
                         )
                     }
                 }
@@ -599,6 +629,8 @@ internal fun NextExamHero(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                ExamCollisionLabel(collisions)
+                ExamCollisionDetails(collisions)
                 Row(verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp),
@@ -767,23 +799,7 @@ internal fun ExamCard(
                     )
                 }
             }
-            if (collisions.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = if (collisions.size == 1) {
-                            "Kollision mit ${collisionSourceLabel(collisions.first().source)}"
-                        } else {
-                            "${collisions.size} Kollisionen"
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
+            ExamCollisionLabel(collisions)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -816,7 +832,7 @@ internal fun ExamCard(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Delete,
-                        contentDescription = "Prüfung «${presentation.title}» löschen"
+                        contentDescription = examDeleteDescription(exam, presentation)
                     )
                 }
             }
@@ -881,20 +897,44 @@ internal fun ExamCard(
                 }
             }
 
-            if (collisions.isNotEmpty()) {
-                collisions.take(2).forEach { collision ->
-                    val source = collisionSourceLabel(collision.source)
-                    Text(
-                        text = "Kollision $source: ${collision.sourceTitle}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
+            ExamCollisionDetails(collisions)
         }
     }
 }
 
+
+@Composable
+private fun ExamCollisionLabel(collisions: List<ExamCollision>) {
+    if (collisions.isEmpty()) return
+
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = if (collisions.size == 1) {
+                "Kollision mit ${collisionSourceLabel(collisions.first().source)}"
+            } else {
+                "${collisions.size} Kollisionen"
+            },
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer
+        )
+    }
+}
+
+@Composable
+private fun ExamCollisionDetails(collisions: List<ExamCollision>) {
+    collisions.take(2).forEach { collision ->
+        val source = collisionSourceLabel(collision.source)
+        Text(
+            text = "Kollision $source: ${collision.sourceTitle}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
+}
 
 private fun collisionSourceLabel(source: CollisionSource): String {
     return when (source) {

@@ -85,27 +85,22 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     var maxGradeText by rememberSaveable { mutableStateOf("6.0") }
     var targetGradeByPointsText by rememberSaveable { mutableStateOf("4.0") }
 
-    val parsedRows = rows.mapNotNull { row ->
-        val grade = parseSchoolGrade(row.grade)
-        val weight = parsePositiveGradeNumber(row.weight)
-        val category = row.category.trim().ifBlank { "Allgemein" }
-        if (grade == null || weight == null || weight <= 0.0) {
-            null
-        } else {
-            Triple(grade, weight, category)
-        }
+    val exactInputs = rows.map { row ->
+        val grade = parseSchoolGradeDecimal(row.grade)
+        val weight = parseGradeWeightDecimal(row.weight)
+        if (grade == null || weight == null) null
+        else Triple(grade, weight, row.category.trim().ifBlank { "Allgemein" })
     }
-
-    val invalidRows = rows.any { row ->
-        row.grade.isNotBlank() && (parseSchoolGrade(row.grade) == null || parsePositiveGradeNumber(row.weight) == null)
+    val invalidRows = rows.indices.any { index -> rows[index].grade.isNotBlank() && exactInputs[index] == null }
+    val exactRows = exactInputs.filterNotNull()
+    val parsedRows = exactRows.map { (grade, weight, category) ->
+        Triple(grade.toDouble(), weight.toDouble(), category)
     }
-    val average = if (invalidRows) null else weightedGradeAverage(parsedRows.map { it.first to it.second })
-    val categoryAverages = parsedRows
-        .groupBy { it.third }
-        .mapValues { (_, items) ->
-            weightedGradeAverage(items.map { it.first to it.second })!!
-        }
-        .toSortedMap()
+    val weightedRows = parsedRows.map { it.first to it.second }
+    val average = if (invalidRows) null else weightedGradeAverage(weightedRows)
+    val meetsAverageThreshold = average != null &&
+        weightedGradeMeetsThreshold(exactRows.map { it.first to it.second }, 4.toBigDecimal())
+    val categoryAverages = gradeCategoryAverages(parsedRows)
 
     val targetAverage = parseSchoolGrade(targetAverageText)
     val nextWeight = parsePositiveGradeNumber(nextWeightText)
@@ -115,9 +110,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         nextWeight > 0.0 &&
         average != null
     ) {
-        // Divide before summing; no grade-times-weight product can overflow.
-        (targetAverage + parsedRows.sumOf { (targetAverage - it.first) * (it.second / nextWeight) })
-            .takeIf { it.isFinite() }
+        minimumNextGrade(weightedRows, targetAverage, nextWeight)
     } else {
         null
     }
@@ -154,7 +147,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         validScale &&
         validPointsRange
     ) {
-        ((targetGradeByPoints!! - minGrade!!) / (maxGrade!! - minGrade)) * maxPoints!!
+        minimumPointsForGrade(targetGradeByPoints!!, minGrade!!, maxGrade!!, maxPoints!!)
     } else {
         null
     }
@@ -223,7 +216,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     }
                 }
 
-                ResultPill(average = average, invalidRows = invalidRows)
+                ResultPill(average = average, invalidRows = invalidRows, meetsThreshold = meetsAverageThreshold)
 
                 if (!invalidRows && categoryAverages.isNotEmpty()) {
                     Text(
@@ -300,17 +293,20 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
 
                 CalculatorResult(
                     title = "Nächste Note",
-                    value = requiredNextGrade?.let { formatNumber(it) } ?: "–",
+                    value = when {
+                        requiredNextGrade == null -> "–"
+                        requiredNextGrade > 6.toBigDecimal() -> "Nicht erreichbar"
+                        else -> formatMinimum(requiredNextGrade.max(1.toBigDecimal()))
+                    },
                     detail = when {
                         invalidRows -> "Korrigiere zuerst die markierten Notenzeilen."
                         targetAverage == null || nextWeight == null -> "Gib einen gültigen Zielschnitt und ein Gewicht ein."
-                        average == null -> "Trage zuerst mindestens eine Note ein."
-                        requiredNextGrade == null -> "Diese Gewichtung ist zu gross für eine verlässliche Berechnung."
-                        requiredNextGrade > 6.0 -> "Mit einer einzigen weiteren Note nicht erreichbar – auch eine 6 reicht nicht."
-                        requiredNextGrade <= 1.0 -> "Ziel bereits abgesichert – selbst mit einer 1 in der nächsten Prüfung."
-                        else -> "Diese Note brauchst du mindestens für deinen Zielschnitt."
+                        average == null || requiredNextGrade == null -> "Trage zuerst mindestens eine Note ein."
+                        requiredNextGrade > 6.toBigDecimal() -> "Mit einer einzigen weiteren Note nicht erreichbar: Auch eine 6 reicht nicht."
+                        requiredNextGrade <= 1.toBigDecimal() -> "Ziel bereits abgesichert, selbst mit einer 1 in der nächsten Prüfung."
+                        else -> "Benötigte Note, bei Bedarf auf zwei Nachkommastellen aufgerundet."
                     },
-                    warning = requiredNextGrade != null && requiredNextGrade > 6.0
+                    warning = requiredNextGrade != null && requiredNextGrade > 6.toBigDecimal()
                 )
             }
         }
@@ -412,8 +408,8 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     colors = fieldColors
                 )
 
-                val neededPointsText = neededPointsForTarget?.let { formatNumber(it) } ?: "-"
-                val maxPointsHint = maxPoints?.let { formatNumber(it) } ?: "-"
+                val neededPointsText = neededPointsForTarget?.let(::formatMinimum) ?: "-"
+                val maxPointsHint = maxPoints?.let { formatMinimum(it.toBigDecimal()) } ?: "-"
                 Text(
                     text = "Benötigte Punkte für Zielnote: $neededPointsText / $maxPointsHint",
                     style = MaterialTheme.typography.titleSmall,
@@ -534,32 +530,33 @@ private fun GradeRowEditor(
 }
 
 @Composable
-private fun ResultPill(average: Double?, invalidRows: Boolean) {
+private fun ResultPill(average: Double?, invalidRows: Boolean, meetsThreshold: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val passed = average != null && average >= 4.0
+    val averageText = average?.let(::formatNumber) ?: "–"
     val background = when {
         invalidRows -> scheme.errorContainer
         average == null -> scheme.surfaceVariant
-        passed -> scheme.primaryContainer
+        meetsThreshold -> scheme.primaryContainer
         else -> scheme.errorContainer
     }
     val foreground = when {
         invalidRows -> scheme.onErrorContainer
         average == null -> scheme.onSurfaceVariant
-        passed -> scheme.onPrimaryContainer
+        meetsThreshold -> scheme.onPrimaryContainer
         else -> scheme.onErrorContainer
     }
     Surface(Modifier.fillMaxWidth(), color = background, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Dein Durchschnitt", style = MaterialTheme.typography.labelLarge, color = foreground)
-            Text(average?.let { formatNumber(it) } ?: "–",
+            Text(averageText,
                 style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                 color = foreground)
             Text(when {
                 invalidRows -> "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen."
                 average == null -> "Füge eine gültige Note und ein Gewicht hinzu."
-                passed -> "Bestanden · ab Note 4.0"
-                else -> "Nicht bestanden · unter Note 4.0"
+                meetsThreshold -> "Schnitt mindestens 4,0"
+                averageText == "4,00" -> "Gerundet 4,00 · ungerundet unter 4,0"
+                else -> "Schnitt unter 4,0"
             }, style = MaterialTheme.typography.bodySmall, color = foreground)
         }
     }

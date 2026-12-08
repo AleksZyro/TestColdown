@@ -10,6 +10,7 @@ import com.andrin.examcountdown.data.IcalHttpClient
 import com.andrin.examcountdown.data.IcalSyncEngine
 import com.andrin.examcountdown.data.SyncCoordinator
 import com.andrin.examcountdown.data.SyncExecutionResult
+import com.andrin.examcountdown.model.SchoolEvent
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -27,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -229,8 +231,79 @@ class SyncPipelineIntegrationTest {
         assertTrue(!diagnostics.lastErrorReason.isNullOrBlank())
     }
 
+    @Test
+    fun malformedCalendarDoesNotReplaceTheValidatorsForTheLastGoodSnapshot() = runBlocking {
+        val original = buildIcsPayload("before-bad-payload")
+        val corrected = buildIcsPayload("after-bad-payload")
+        val originalDate = "Thu, 01 Jan 2026 10:00:00 GMT"
+        val correctedDate = "Fri, 02 Jan 2026 10:00:00 GMT"
+        val connections = mutableListOf<HttpURLConnection>()
+        IcalHttpClient.connectionFactory = queueConnectionFactory(
+            mutableListOf(
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, original.ics, "\"v1\"", originalDate),
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, "BEGIN:VCALENDAR\nBEGIN:VEVENT", "\"v2\"", correctedDate),
+                FakeHttpResponse(HttpURLConnection.HTTP_OK, corrected.ics, "\"v2\"", correctedDate)
+            ),
+            recordConnection = { connections += it }
+        )
+
+        suspend fun sync() = SyncCoordinator.syncExplicit(
+            context = context, urls = listOf(TEST_URL), includeEvents = true, emitChangeNotification = false
+        )
+
+        assertTrue(sync() is SyncExecutionResult.Success)
+        assertTrue(sync() is SyncExecutionResult.Failed)
+        assertEquals(listOf(original.expectedExamId), repository.readSnapshot().map { it.id })
+        assertEquals("\"v1\"", repository.readIcalSyncCacheHeaders().etag)
+        assertEquals(originalDate, repository.readIcalSyncCacheHeaders().lastModified)
+
+        assertTrue(sync() is SyncExecutionResult.Success)
+        assertEquals("\"v1\"", connections.last().getRequestProperty("If-None-Match"))
+        assertEquals(originalDate, connections.last().getRequestProperty("If-Modified-Since"))
+        assertEquals(listOf(corrected.expectedExamId), repository.readSnapshot().map { it.id })
+        assertEquals("\"v2\"", repository.readIcalSyncCacheHeaders().etag)
+        assertEquals(correctedDate, repository.readIcalSyncCacheHeaders().lastModified)
+    }
+
+    @Test
+    fun togglingEventImportRebuildsTheSnapshotEvenWhenTheCalendarBytesAreUnchanged() = runBlocking {
+        val fixture = buildIcsPayload("same-body-different-event-option")
+        val original = FakeHttpResponse(
+            statusCode = HttpURLConnection.HTTP_OK,
+            body = fixture.ics,
+            etag = "\"same-feed\"",
+            lastModified = "Thu, 01 Jan 2026 10:00:00 GMT"
+        )
+        val starts = LocalDate.now(SCHOOL_ZONE).plusDays(2).atTime(12, 0)
+            .atZone(SCHOOL_ZONE).toInstant().toEpochMilli()
+        val manual = SchoolEvent("manual-event", "Eigener Termin",
+            startsAtEpochMillis = starts, endsAtEpochMillis = starts + 3_600_000L)
+        repository.addCustomEvents(listOf(manual))
+        val connections = mutableListOf<HttpURLConnection>()
+        IcalHttpClient.connectionFactory = queueConnectionFactory(
+            mutableListOf(original, original, original),
+            recordConnection = { connections += it }
+        )
+
+        suspend fun sync(include: Boolean) = SyncCoordinator.syncExplicit(
+            context = context, urls = listOf(TEST_URL), includeEvents = include, emitChangeNotification = false
+        )
+
+        assertTrue(sync(true) is SyncExecutionResult.Success)
+        assertEquals(setOf(manual.id, fixture.expectedEventId), repository.readEventsSnapshot().map { it.id }.toSet())
+        assertTrue(sync(false) is SyncExecutionResult.Success)
+        assertNull(connections.last().getRequestProperty("If-None-Match"))
+        assertNull(connections.last().getRequestProperty("If-Modified-Since"))
+        assertEquals(listOf(manual.id), repository.readEventsSnapshot().map { it.id })
+        assertEquals(listOf(fixture.expectedExamId), repository.readSnapshot().map { it.id })
+        assertTrue(sync(true) is SyncExecutionResult.Success)
+        assertNull(connections.last().getRequestProperty("If-None-Match"))
+        assertEquals(setOf(manual.id, fixture.expectedEventId), repository.readEventsSnapshot().map { it.id }.toSet())
+    }
+
     private fun queueConnectionFactory(
-        responses: MutableList<FakeHttpResponse>
+        responses: MutableList<FakeHttpResponse>,
+        recordConnection: (HttpURLConnection) -> Unit = {}
     ): (String) -> HttpURLConnection {
         val index = AtomicInteger(0)
         return { url ->
@@ -239,7 +312,7 @@ class SyncPipelineIntegrationTest {
                 responses.lastOrNull()
                     ?: FakeHttpResponse(statusCode = HttpURLConnection.HTTP_INTERNAL_ERROR)
             }
-            FakeHttpConnection(URL(url), response)
+            FakeHttpConnection(URL(url), response).also(recordConnection)
         }
     }
 

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.ui.tabs.ExamInsightsCard
+import com.andrin.examcountdown.ui.tabs.examWorkload
 import com.andrin.examcountdown.ui.tabs.SetupGuideCard
 import com.andrin.examcountdown.ui.theme.ExamCountdownTheme
 import org.junit.Assert.*
@@ -156,14 +157,14 @@ class CalendarStartUiTest {
             Exam("sample-$day", "Beispiel $day", subject = "Mathematik",
                 startsAtEpochMillis = now + day * 86_400_000L)
         }
-        show { ExamInsightsCard(exams, 125, now) }
-        listOf("Sichtbar", "7 Tage", "30 Tage", "125", "7", "30").forEach { assertCompleteText(it) }
-        assertCompleteText("7 und 30 Tage: gesamter Kalender · 1 Fach")
-        val labels = listOf("Sichtbar", "7 Tage", "30 Tage").map {
+        show { ExamInsightsCard(exams, 125, examWorkload(exams, now).next30) }
+        compose.onNodeWithText("7 Tage", useUnmergedTree = true).assertDoesNotExist()
+        listOf("Sichtbar", "30 Tage", "125", "30").forEach { assertCompleteText(it) }
+        assertCompleteText("30 Tage: gesamter Kalender · 1 Fach")
+        val labels = listOf("Sichtbar", "30 Tage").map {
             compose.onNodeWithText(it, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         }
         assertTrue(labels[1].top > labels[0].bottom)
-        assertTrue(labels[2].top > labels[1].bottom)
         compose.onNodeWithText("Überblick").performScrollTo()
         screenshot("exam-overview-large-text")
     }

@@ -64,6 +64,8 @@ import com.andrin.examcountdown.util.formatExamDate
 import com.andrin.examcountdown.util.formatReminderDateTime
 import com.andrin.examcountdown.util.formatReminderLeadTime
 
+private fun examItemKey(id: String): String = "exam:item:$id"
+
 private val ExamFiltersSaver = listSaver<ExamFilters, String>(
     save = { listOf(it.query, it.subject, it.window.name, it.sort.name) },
     restore = { ExamFilters(it[0], it[1], ExamWindowFilter.valueOf(it[2]), ExamSortMode.valueOf(it[3])) }
@@ -129,6 +131,7 @@ internal fun ExamsTabContent(
     }
     val nextExam = remember(filteredExams, now) { nextUpcomingExam(filteredExams, now) }
     val nextOverall = remember(exams, now) { nextUpcomingExam(exams, now) }
+    val workload = remember(exams, now) { examWorkload(exams, now) }
     val listExams = remember(filteredExams, nextExam) {
         val heroId = nextExam?.id ?: return@remember filteredExams
         filteredExams.filterNot { it.id == heroId }
@@ -196,11 +199,12 @@ internal fun ExamsTabContent(
                         onOpenIcalImport = onOpenIcalImport,
                         onRefreshNow = onRefreshNow,
                         onOpenHelp = onOpenHelp,
-                        onHide = onHideSetupGuide
+                        onHide = onHideSetupGuide,
+                        onOpenDiagnostics = onOpenSyncDiagnostics
                     )
                 }
             }
-            if (!lastSyncError.isNullOrBlank()) {
+            if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
                 item("sync-issue-empty") {
                     SyncIssueCard(
                         errorText = lastSyncError,
@@ -226,6 +230,15 @@ internal fun ExamsTabContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item("exam-week-workload") {
+            val countLabel = if (workload.next7 == 1) "1 Prüfung" else "${workload.next7} Prüfungen"
+            Text(
+                text = "Nächste 7 Tage (alle Fächer): $countLabel",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         nextExam?.let { exam ->
             item("next-exam-${exam.id}") {
                 NextExamHero(
@@ -233,6 +246,7 @@ internal fun ExamsTabContent(
                     exam = exam,
                     presentation = examPresentations[exam.id] ?: buildExamPresentation(exam),
                     now = now,
+                    collisions = collisionMap[exam.id].orEmpty(),
                     onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
                     onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
                 )
@@ -266,11 +280,12 @@ internal fun ExamsTabContent(
                     onOpenIcalImport = onOpenIcalImport,
                     onRefreshNow = onRefreshNow,
                     onOpenHelp = onOpenHelp,
-                    onHide = onHideSetupGuide
+                    onHide = onHideSetupGuide,
+                    onOpenDiagnostics = onOpenSyncDiagnostics
                 )
             }
         }
-        if (!lastSyncError.isNullOrBlank()) {
+        if (!showSetupGuide && !lastSyncError.isNullOrBlank()) {
             item("sync-issue") {
                 SyncIssueCard(
                     errorText = lastSyncError,
@@ -287,7 +302,7 @@ internal fun ExamsTabContent(
                 ExamInsightsCard(
                     exams = exams,
                     visibleCount = filteredExams.size,
-                    now = now
+                    next30Count = workload.next30
                 )
             }
             if (collisionCount > 0) {
@@ -323,7 +338,7 @@ internal fun ExamsTabContent(
                     }
                 }
             } else {
-                items(items = listExams, key = { it.id }) { exam ->
+                items(items = listExams, key = { examItemKey(it.id) }) { exam ->
                     val info = examPresentations[exam.id] ?: buildExamPresentation(exam)
                     ExamCard(
                         exam = exam,

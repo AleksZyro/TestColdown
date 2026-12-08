@@ -14,11 +14,13 @@ import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.data.SyncCoordinator
 import com.andrin.examcountdown.data.SyncExecutionResult
 import com.andrin.examcountdown.data.SyncStatus
+import com.andrin.examcountdown.data.formatIcalConnectionPreview
 import com.andrin.examcountdown.data.toSyncErrorMessage
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderScheduler
+import com.andrin.examcountdown.reminder.reminderIdsInvalidatedByRestore
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
 import com.andrin.examcountdown.ui.tabs.events.ExamsTabEvent
 import com.andrin.examcountdown.ui.tabs.events.TimetableTabEvent
@@ -292,7 +294,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteExam(examId: String) {
         viewModelScope.launch {
             repository.deleteExam(examId)
-            ExamReminderScheduler.cancelExamReminder(getApplication(), examId)
+            ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
             WidgetUpdater.updateAll(getApplication())
         }
     }
@@ -365,6 +367,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 var examsImported = 0
                 var lessonsImported = 0
                 var eventsImported = 0
+                var hasUnexpandedRecurrences = false
 
                 normalizedUrls.forEach { link ->
                     val result = syncEngine.testConnection(
@@ -374,10 +377,12 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                     examsImported += result.examsImported
                     lessonsImported += result.lessonsImported
                     eventsImported += result.eventsImported
+                    hasUnexpandedRecurrences = hasUnexpandedRecurrences || result.hasUnexpandedRecurrences
                 }
-                val eventsInfo = if (includeEvents) " und $eventsImported Events" else ""
-                val linkInfo = if (normalizedUrls.size > 1) " aus ${normalizedUrls.size} Links" else ""
-                "Verbindung erfolgreich. $examsImported Prüfungen, $lessonsImported Lektionen$eventsInfo$linkInfo gefunden."
+                formatIcalConnectionPreview(
+                    examsImported, lessonsImported, eventsImported, includeEvents,
+                    normalizedUrls.size, hasUnexpandedRecurrences
+                )
             }.onSuccess { message ->
                 onDone(true, message)
             }.onFailure { throwable ->
@@ -447,7 +452,12 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
     fun importBackupJson(raw: String, onDone: (Result<AppBackup>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
+                val previousExams = repository.readSnapshot()
                 val backup = repository.importBackupJson(raw)
+                val restoredExams = repository.readSnapshot()
+                reminderIdsInvalidatedByRestore(previousExams, restoredExams).forEach { examId ->
+                    ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
+                }
                 ExamReminderScheduler.syncFromStoredExams(getApplication())
                 IcalSyncScheduler.scheduleFromRepository(getApplication())
                 WidgetUpdater.updateAll(getApplication())
@@ -501,7 +511,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 title = "Test-Erinnerung",
                 location = "App-Test",
                 startsAtMillis = System.currentTimeMillis() + 60L * 60L * 1000L,
-                reminderLabel = "Manueller Test"
+                reminderLabel = "Manueller Test",
+                allowSnooze = false
             )
             onDone("Test-Benachrichtigung gesendet.")
         }

@@ -1,27 +1,14 @@
-# Recurrence Policy (RRULE / EXDATE)
+# iCal: Serientermine
 
-## Current State
-- `RRULE` and `EXDATE` are currently **not interpreted** by the importers.
-- Importers parse concrete `VEVENT` date fields (`DTSTART`, `DTEND`, optional `DURATION`) and ignore recurrence expansion rules.
-- A recurring `VEVENT` may therefore be treated as a single imported instance (the base event), depending on provided fields.
+Die App importiert Termine, die der Kalender einzeln als `VEVENT` liefert. Sie
+berechnet keine zusätzlichen Wiederholungen aus `RRULE` oder `RDATE` und keine
+Ausnahmen aus `EXDATE` oder `EXRULE`. Ein Serientermin kann deshalb mit nur
+seinem Starttermin erscheinen oder vom Originalkalender abweichen.
+Bei Schulterminen können separat gelieferte Änderungen mit `RECURRENCE-ID` ihren
+konkreten Termin ersetzen. Das ist keine vollständige Serienunterstützung.
 
-## Scope Impact
-- Affects:
-  - `IcalImporter` (exams)
-  - `TimetableIcalImporter` (lessons)
-  - `SchoolEventIcalImporter` (events)
-- The app remains stable, but recurrence-heavy calendars can be incomplete or semantically wrong.
-
-## Known Risks
-- Missing future instances when calendar source relies on `RRULE` instead of expanded `VEVENT`s.
-- Missing exclusions when `EXDATE` is present (cancellations may still appear).
-- Potential user confusion when source calendar and app view differ for repeated entries.
-
-## Defensive Handling Plan (Documentation-Only)
-- Keep parser behavior deterministic: ignore unsupported recurrence fields, do not crash.
-- Surface this limitation in sync diagnostics/help text (planned, not part of this PR).
-- Add parser-level detection hooks for `RRULE`/`EXDATE` and telemetry-safe warning counters (planned).
-- Re-evaluate with a dedicated recurrence expansion strategy before claiming full iCal recurrence support.
-
-## Review Note
-- This document is intentionally policy-only and does **not** introduce runtime behavior changes.
+Unter «Testen» beim Verbinden weist die App auf Serienregeln hin, wenn sie solche
+in einem nicht abgesagten Kalendertermin findet. Die Verbindung kann trotzdem
+erfolgreich sein. Vergleiche Serientermine mit dem Originalkalender oder verwende
+einen Export, der die Termine einzeln enthält. Der Verbindungstest speichert
+diesen Hinweis nicht und ändert weder den Import noch die Synchronisierung.

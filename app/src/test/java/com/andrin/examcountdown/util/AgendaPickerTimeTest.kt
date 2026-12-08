@@ -14,7 +14,7 @@ class AgendaPickerTimeTest {
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
             val start = instant("2026-12-08T07:15:00Z")
-            assertEquals(LocalDateTime.of(2026, 12, 8, 8, 15), agendaPickerTime(start).toLocalDateTime())
+            assertEquals(LocalDateTime.of(2026, 12, 8, 8, 15), schoolPickerTime(start).toLocalDateTime())
             assertEquals(instant("2026-12-09T07:15:00Z"), agendaStartOnDate(start, 2026, 12, 9))
             assertEquals(instant("2026-12-08T08:05:00Z"), agendaStartAtTime(start, 9, 5))
         } finally {

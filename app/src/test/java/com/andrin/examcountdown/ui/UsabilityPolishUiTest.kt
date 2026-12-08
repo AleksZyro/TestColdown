@@ -263,16 +263,32 @@ class UsabilityPolishUiTest {
         screenshot("calculator-points-result-large-text")
     }
 
+    @Test fun targetDisplaysDoNotRoundRequiredValuesDown() {
+        show { GradeCalculatorScreen(Modifier.padding(16.dp)) }
+        compose.onAllNodesWithText("Note").onFirst().performScrollTo().performTextReplacement("4,496")
+        compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("4,25")
+        compose.onNodeWithText("4,01").performScrollTo().assertIsDisplayed()
+
+        compose.onNode(hasSetTextAction() and hasText("Zielnote"))
+            .performScrollTo().performTextReplacement("4,3332")
+        compose.onNodeWithText("Benötigte Punkte für Zielnote: 66,67 / 100,00")
+            .performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Maximum").performScrollTo().performTextReplacement("1’000")
+        compose.onNodeWithText("Benötigte Punkte für Zielnote: 666,64 / 1000,00")
+            .performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun targetClearlyDistinguishesImpossibleAndAlreadySecuredResults() {
         show { GradeCalculatorScreen(Modifier.padding(16.dp)) }
         compose.onAllNodesWithText("Note").onFirst().performTextReplacement("2")
         compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("6")
-        compose.onNodeWithText("Mit einer einzigen weiteren Note nicht erreichbar – auch eine 6 reicht nicht.")
+        compose.onNodeWithText("Mit einer einzigen weiteren Note nicht erreichbar: Auch eine 6 reicht nicht.")
             .performScrollTo().assertIsDisplayed()
         screenshot("calculator-impossible-target-large-text")
         compose.onAllNodesWithText("Note").onFirst().performScrollTo().performTextReplacement("6")
         compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("2")
-        compose.onNodeWithText("Ziel bereits abgesichert – selbst mit einer 1 in der nächsten Prüfung.")
+        compose.onNodeWithText("Ziel bereits abgesichert, selbst mit einer 1 in der nächsten Prüfung.")
             .performScrollTo().assertIsDisplayed()
     }
 }

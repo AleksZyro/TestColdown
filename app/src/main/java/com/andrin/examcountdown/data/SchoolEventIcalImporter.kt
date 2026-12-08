@@ -5,12 +5,11 @@ import com.andrin.examcountdown.model.SchoolEventType
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -23,6 +22,8 @@ class SchoolEventIcalImporter(
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) {
     private val schoolZone: ZoneId = ZoneId.of("Europe/Zurich")
+    private val wholeDayDuration = Regex("""\+?P([0-9]+)([DW])""", RegexOption.IGNORE_CASE)
+    private val timedCalendarDuration = Regex("""\+?P(?:([0-9]+)W|([0-9]+)D(T.+)?)""", RegexOption.IGNORE_CASE)
 
     suspend fun importFromUrl(url: String): SchoolEventImportResult = withContext(Dispatchers.IO) {
         val normalizedUrl = normalizeAndValidateIcalUrl(url)
@@ -65,10 +66,8 @@ class SchoolEventIcalImporter(
         }
 
         val imported = parsed.map { event ->
-            val seed = event.uid?.takeIf { it.isNotBlank() }
-                ?: "${event.summary}|${event.startsAtEpochMillis}|${event.endsAtEpochMillis}|${event.location.orEmpty()}"
             SchoolEvent(
-                id = "ical-event:$seed".replace("\\s+".toRegex(), "_"),
+                id = event.instance?.storageId() ?: "ical-event:${event.idSeed}".replace("\\s+".toRegex(), "_"),
                 title = normalizeGermanWords(event.summary).take(160),
                 type = classifyEventType(event),
                 location = event.location
@@ -104,8 +103,21 @@ class SchoolEventIcalImporter(
         val isDateOnly: Boolean
     )
 
+    private data class InstanceKey(val uid: String, val original: ParsedDateTime) {
+        fun storageId(): String {
+            // UID and original recurrence position are independent of later DTSTART changes.
+            val name = "$uid\u0000${original.isDateOnly}:${original.epochMillis}"
+            return "ical-event:instance:${UUID.nameUUIDFromBytes(name.toByteArray(Charsets.UTF_8))}"
+        }
+    }
+
+    private data class InstanceRevision(val sequence: Int, val event: ParsedIcalEvent?)
+
     private data class ParsedIcalEvent(
         val uid: String?,
+        val idSeed: String,
+        val instance: InstanceKey?,
+        val isSeriesMaster: Boolean,
         val summary: String,
         val description: String?,
         val location: String?,
@@ -118,65 +130,88 @@ class SchoolEventIcalImporter(
     private fun parseIcalEvents(raw: String): List<ParsedIcalEvent> {
         val lines = unfoldIcalLines(raw)
         val events = mutableListOf<ParsedIcalEvent>()
+        val revisions = linkedMapOf<InstanceKey, InstanceRevision>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
-        var summary: String? = null
+        var rawSummary: String? = null
         var description: String? = null
-        var location: String? = null
+        var rawLocation: String? = null
         var startsAt: ParsedDateTime? = null
+        var startZone: ZoneId = schoolZone
         var endsAt: ParsedDateTime? = null
-        var durationMillis: Long? = null
+        var durationValue: String? = null
+        var recurrenceId: ParsedDateTime? = null
+        var sequence = 0
+        var hasSeriesRule = false
 
-        lines.forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, end, duration ->
+            val startDate = parseDateTime(start.value, start.params["TZID"], start.params["VALUE"])
+                ?: return@latestStandaloneIcalEventLines false
+            val endDate = eventEnd(
+                startDate,
+                end?.let { parseDateTime(it.value, it.params["TZID"], it.params["VALUE"]) },
+                duration,
+                timedSourceZone(start.value, start.params["TZID"])
+            )
+            endDate != null && endDate.epochMillis > startDate.epochMillis
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
-                    summary = null
+                    rawSummary = null
                     description = null
-                    location = null
+                    rawLocation = null
                     startsAt = null
+                    startZone = schoolZone
                     endsAt = null
-                    durationMillis = null
+                    durationValue = null
+                    recurrenceId = null
+                    sequence = 0
+                    hasSeriesRule = false
                 }
 
                 "END:VEVENT" -> {
+                    if (!inEvent) return@forEach
+                    val instance = uid?.takeIf { it.isNotBlank() }?.let { seriesUid ->
+                        recurrenceId?.let { InstanceKey(seriesUid, it) }
+                    }
                     val start = startsAt
-                    val end = endsAt
-                        ?: start?.let { parsedStart ->
-                            durationMillis?.let { parsedDuration ->
-                                ParsedDateTime(
-                                    epochMillis = parsedStart.epochMillis + parsedDuration,
-                                    isDateOnly = false
-                                )
-                            }
-                        }
-                        ?: start?.takeIf { it.isDateOnly }?.let {
-                            val nextDayStart = Instant.ofEpochMilli(it.epochMillis)
-                                .atZone(schoolZone)
-                                .toLocalDate()
-                                .plusDays(1)
-                                .atStartOfDay(schoolZone)
-                                .toInstant()
-                                .toEpochMilli()
-                            ParsedDateTime(
-                                epochMillis = nextDayStart,
-                                isDateOnly = true
-                            )
-                        }
+                    val end = start?.let { eventEnd(it, endsAt, durationValue, startZone) }
 
-                    if (inEvent && start != null && end != null && !summary.isNullOrBlank()) {
-                        events += ParsedIcalEvent(
+                    // Reject unusable updates before they can erase an earlier occurrence.
+                    // A real cancellation is still handled separately without a schedule.
+                    val validRevision = instance == null || (start != null && end != null &&
+                        end.epochMillis > start.epochMillis &&
+                        (start.isDateOnly || end.isDateOnly || hasVisibleTimedDuration(start.epochMillis, end.epochMillis)))
+                    val summary = rawSummary?.let(::decodeIcalText)
+                    val parsed = if (!cancelled && validRevision && start != null && end != null && !summary.isNullOrBlank()) {
+                        ParsedIcalEvent(
                             uid = uid,
+                            idSeed = uid?.takeIf { it.isNotBlank() }
+                                ?: "${legacyIcalIdentityText(rawSummary.orEmpty())}|${start.epochMillis}|${end.epochMillis}|" +
+                                    legacyIcalIdentityText(rawLocation.orEmpty()),
+                            instance = instance,
+                            isSeriesMaster = hasSeriesRule && instance == null,
                             summary = summary.orEmpty(),
                             description = description,
-                            location = location,
+                            location = rawLocation?.let(::decodeIcalText),
                             startsAtEpochMillis = start.epochMillis,
                             endsAtEpochMillis = end.epochMillis,
                             startsAtIsDateOnly = start.isDateOnly,
                             endsAtIsDateOnly = end.isDateOnly
                         )
+                    } else null
+                    if (instance == null) {
+                        if (parsed != null) events += parsed
+                    } else if (parsed != null || cancelled) {
+                        val old = revisions[instance]
+                        if (old == null || sequence > old.sequence || (sequence == old.sequence && cancelled)) {
+                            revisions[instance] = InstanceRevision(sequence, parsed)
+                        }
                     }
                     inEvent = false
                 }
@@ -184,24 +219,18 @@ class SchoolEventIcalImporter(
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
-                        "DTSTART" -> startsAt = parseDateTime(
-                            value = value,
-                            tzid = params["TZID"],
-                            valueType = params["VALUE"]
-                        )
+                        "UID" -> uid = legacyIcalIdentityText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
+                        "SUMMARY" -> rawSummary = value
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> rawLocation = value
+                        "DTSTART" -> {
+                            startsAt = parseDateTime(value, params["TZID"], params["VALUE"])
+                            startZone = timedSourceZone(value, params["TZID"])
+                        }
 
                         "DTEND" -> endsAt = parseDateTime(
                             value = value,
@@ -209,13 +238,23 @@ class SchoolEventIcalImporter(
                             valueType = params["VALUE"]
                         )
 
-                        "DURATION" -> durationMillis = parseDuration(value)
+                        "DURATION" -> durationValue = value
+                        "RECURRENCE-ID" -> recurrenceId = parseDateTime(value, params["TZID"], params["VALUE"])
+                        "SEQUENCE" -> sequence = value.trim().toIntOrNull()?.takeIf { it >= 0 } ?: 0
+                        "RRULE", "RDATE" -> hasSeriesRule = true
                     }
                 }
             }
         }
 
-        return events
+        // Keep only explicitly supplied points on the recurrence timeline. If an override
+        // targets the master DTSTART itself, it replaces that displayed occurrence.
+        val survivingBase = events.filterNot { event ->
+            event.isSeriesMaster && event.uid?.let {
+                InstanceKey(it, ParsedDateTime(event.startsAtEpochMillis, event.startsAtIsDateOnly)) in revisions
+            } == true
+        }
+        return survivingBase + revisions.values.mapNotNull { it.event }
     }
 
     private fun isEventLike(event: ParsedIcalEvent): Boolean {
@@ -231,11 +270,7 @@ class SchoolEventIcalImporter(
             .joinToString(" ")
             .lowercase(Locale.ROOT)
 
-        val examKeywords = listOf(
-            "prüfung", "pruefung", "test", "klausur", "exam", "quiz",
-            "lernkontrolle", "nachprüfung", "nachpruefung"
-        )
-        if (examKeywords.any { keyword -> text.contains(keyword) }) return false
+        if (looksLikeGenericIcalExam(event.summary, event.description)) return false
 
         val isCenterboard = uid.contains("@centerboard.ch")
         val isCenterboardExam = uid.contains("etp_") || uid.contains("pruefung@centerboard.ch")
@@ -253,13 +288,11 @@ class SchoolEventIcalImporter(
             (event.endsAtEpochMillis - event.startsAtEpochMillis) in (20L * 60L * 1000L)..(8L * 60L * 60L * 1000L)
         if (looksLikeLesson) return false
 
-        val duration = event.endsAtEpochMillis - event.startsAtEpochMillis
-        if (!event.startsAtIsDateOnly && !event.endsAtIsDateOnly && duration < 10L * 60L * 1000L) {
-            return false
-        }
-
-        return true
+        return event.startsAtIsDateOnly || event.endsAtIsDateOnly ||
+            hasVisibleTimedDuration(event.startsAtEpochMillis, event.endsAtEpochMillis)
     }
+
+    private fun hasVisibleTimedDuration(start: Long, end: Long): Boolean = end - start >= 10L * 60L * 1000L
 
     private fun classifyEventType(event: ParsedIcalEvent): SchoolEventType {
         val text = listOf(
@@ -307,21 +340,6 @@ class SchoolEventIcalImporter(
         return output
     }
 
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
-    }
-
     private fun parseDateTime(value: String, tzid: String?, valueType: String?): ParsedDateTime? {
         if (valueType.equals("DATE", ignoreCase = true) || value.length == 8) {
             return runCatching {
@@ -333,53 +351,68 @@ class SchoolEventIcalImporter(
             }.getOrNull()
         }
 
-        if (value.endsWith("Z")) {
-            val utcFormatter = DateTimeFormatterBuilder()
-                .appendPattern("yyyyMMdd'T'HHmm")
-                .optionalStart().appendPattern("ss").optionalEnd()
-                .appendLiteral('Z')
-                .toFormatter(Locale.ROOT)
+        return parseIcalTimedMillis(value) { resolveZone(tzid) }
+            ?.let { ParsedDateTime(it, isDateOnly = false) }
+    }
 
-            return runCatching {
-                val localDateTime = LocalDateTime.parse(value, utcFormatter)
-                ParsedDateTime(
-                    epochMillis = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
-                    isDateOnly = false
-                )
-            }.getOrNull()
+    private fun eventEnd(
+        start: ParsedDateTime,
+        explicitEnd: ParsedDateTime?,
+        duration: String?,
+        startZone: ZoneId
+    ): ParsedDateTime? {
+        if (explicitEnd != null) return explicitEnd
+        if (!start.isDateOnly) {
+            return duration?.let { timedDurationEnd(start.epochMillis, it.trim(), startZone) }
+                ?.let { ParsedDateTime(it, isDateOnly = false) }
         }
 
-        val localFormatter = DateTimeFormatterBuilder()
-            .appendPattern("yyyyMMdd'T'HHmm")
-            .optionalStart().appendPattern("ss").optionalEnd()
-            .toFormatter(Locale.ROOT)
-
+        val days = if (duration == null) 1L else {
+            // DATE starts use nominal calendar days/weeks (RFC 5545 §§3.3.6, 3.6.1).
+            // An invalid explicit duration is not the same as an omitted duration.
+            val match = wholeDayDuration.matchEntire(duration.trim()) ?: return null
+            val count = match.groupValues[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            if (match.groupValues[2].equals("W", ignoreCase = true)) {
+                runCatching { Math.multiplyExact(count, 7L) }.getOrNull() ?: return null
+            } else count
+        }
         return runCatching {
-            val localDateTime = LocalDateTime.parse(value, localFormatter)
-            ParsedDateTime(
-                epochMillis = localDateTime.atZone(resolveZone(tzid)).toInstant().toEpochMilli(),
-                isDateOnly = false
-            )
+            val end = Instant.ofEpochMilli(start.epochMillis)
+                .atZone(schoolZone).toLocalDate().plusDays(days).atStartOfDay(schoolZone)
+            ParsedDateTime(end.toInstant().toEpochMilli(), isDateOnly = true)
         }.getOrNull()
     }
 
-    private fun parseDuration(value: String): Long? {
-        return runCatching { Duration.parse(value).toMillis() }.getOrNull()
+    private fun timedSourceZone(value: String, tzid: String?): ZoneId =
+        if (value.endsWith("Z")) ZoneOffset.UTC else resolveZone(tzid)
+
+    private fun timedDurationEnd(start: Long, duration: String, zone: ZoneId): Long? {
+        val nominal = timedCalendarDuration.matchEntire(duration)
+        val elapsedPart = when {
+            nominal != null -> nominal.groupValues[3]
+            duration.startsWith("PT", ignoreCase = true) -> duration.drop(1)
+            duration.startsWith("+PT", ignoreCase = true) -> duration.drop(2)
+            else -> return null
+        }
+        if (elapsedPart.any { it == '-' || it == '+' }) return null
+        return runCatching {
+            val days = when {
+                nominal == null -> 0L
+                nominal.groupValues[1].isNotEmpty() -> Math.multiplyExact(nominal.groupValues[1].toLong(), 7L)
+                else -> nominal.groupValues[2].toLong()
+            }
+            val elapsed = if (elapsedPart.isEmpty()) Duration.ZERO else Duration.parse("P$elapsedPart")
+            if (days == 0L && elapsed.isZero) return null
+            val instant = Instant.ofEpochMilli(start)
+            // RFC 5545 §3.3.6: add nominal days in the start's timezone before adding elapsed time.
+            val afterCalendar = if (days == 0L) instant else instant.atZone(zone).plusDays(days).toInstant()
+            afterCalendar.plus(elapsed).toEpochMilli()
+        }.getOrNull()
     }
 
     private fun resolveZone(tzid: String?): ZoneId {
         if (tzid.isNullOrBlank()) return schoolZone
         return runCatching { ZoneId.of(tzid) }.getOrDefault(schoolZone)
-    }
-
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
     }
 
     private fun normalizeGermanWords(input: String): String {

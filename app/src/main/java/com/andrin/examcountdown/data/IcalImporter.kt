@@ -2,18 +2,16 @@ package com.andrin.examcountdown.data
 
 import com.andrin.examcountdown.model.Exam
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class IcalImportResult(
     val exams: List<Exam>,
-    val message: String
+    val message: String,
+    val hasUnexpandedRecurrences: Boolean = false
 )
 
 class IcalImporter {
@@ -25,12 +23,16 @@ class IcalImporter {
         importFromRawInternal(raw)
     }
 
-    internal suspend fun importFromRaw(raw: String): IcalImportResult = withContext(Dispatchers.Default) {
-        importFromRawInternal(raw)
+    internal suspend fun importFromRaw(
+        raw: String,
+        inspectRecurrences: Boolean = false
+    ): IcalImportResult = withContext(Dispatchers.Default) {
+        importFromRawInternal(raw, inspectRecurrences)
     }
 
-    private fun importFromRawInternal(raw: String): IcalImportResult {
+    private fun importFromRawInternal(raw: String, inspectRecurrences: Boolean = false): IcalImportResult {
         val lines = validateAndUnfoldCalendar(raw)
+        val hasUnexpandedRecurrences = inspectRecurrences && containsUnexpandedIcalRecurrences(lines)
         val parsedEvents = parseIcalEvents(lines)
             .filter { it.startsAtEpochMillis > System.currentTimeMillis() }
             .sortedBy { it.startsAtEpochMillis }
@@ -42,17 +44,16 @@ class IcalImporter {
         if (examCandidates.isEmpty()) {
             return IcalImportResult(
                 exams = emptyList(),
-                message = "Keine kommenden Prüfungen im iCal gefunden."
+                message = "Keine kommenden Prüfungen im iCal gefunden.",
+                hasUnexpandedRecurrences = hasUnexpandedRecurrences
             )
         }
 
         val exams = examCandidates.map { event ->
-            val stableIdSeed = event.uid?.takeIf { it.isNotBlank() }
-                ?: "${event.summary}|${event.startsAtEpochMillis}|${event.location.orEmpty()}"
             val summaryInfo = parseExamSummaryForDisplay(event.summary)
 
             Exam(
-                id = "ical:$stableIdSeed".replace("\\s+".toRegex(), "_"),
+                id = "ical:${event.idSeed}".replace("\\s+".toRegex(), "_"),
                 title = summaryInfo.title.take(140),
                 subject = summaryInfo.subject?.take(40),
                 location = event.location
@@ -66,7 +67,8 @@ class IcalImporter {
 
         return IcalImportResult(
             exams = exams,
-            message = "${exams.size} Prüfungen aus iCal importiert."
+            message = "${exams.size} Prüfungen aus iCal importiert.",
+            hasUnexpandedRecurrences = hasUnexpandedRecurrences
         )
     }
 
@@ -83,32 +85,12 @@ class IcalImporter {
             if (isCenterboardExam) return true
         }
 
-        val text = listOf(
-            uid,
-            event.summary,
-            event.description.orEmpty(),
-            event.location.orEmpty()
-        )
-            .joinToString(" ")
-            .lowercase(Locale.ROOT)
-
-        val positiveKeywords = listOf(
-            "prüfung", "pruefung", "test", "klausur", "exam", "quiz", "lernkontrolle",
-            "matura", "probe", "prüfungstermin", "assessment", "nachprüfung", "nachpruefung",
-            "aufnahmeprüfung", "aufnahmepruefung", "kurzprüfung", "kurzpruefung", "kontrolle"
-        )
-        val negativeKeywords = listOf(
-            "lektion", "unterricht", "stunde", "stundenplan", "termin", "event", "anlass",
-            "sprechstunde", "abgabe", "ferien", "urlaub", "ausflug", "meeting"
-        )
-
-        val containsExamKeyword = positiveKeywords.any { keyword -> text.contains(keyword) }
-        val containsExcludedKeyword = negativeKeywords.any { keyword -> text.contains(keyword) }
-        return containsExamKeyword && !containsExcludedKeyword
+        return looksLikeGenericIcalExam(event.summary, event.description)
     }
 
     private data class ParsedIcalEvent(
         val uid: String?,
+        val idSeed: String,
         val summary: String,
         val description: String?,
         val location: String?,
@@ -119,31 +101,40 @@ class IcalImporter {
         val events = mutableListOf<ParsedIcalEvent>()
 
         var inEvent = false
+        var cancelled = false
         var uid: String? = null
-        var summary: String? = null
+        var rawSummary: String? = null
         var description: String? = null
-        var location: String? = null
+        var rawLocation: String? = null
         var startsAt: Long? = null
 
-        lines.forEach { line ->
+        latestStandaloneIcalEventLines(lines) { start, _, _ ->
+            parseDateTime(start.value, start.params["TZID"]) != null
+        }.forEach { line ->
             when (line) {
                 "BEGIN:VEVENT" -> {
                     inEvent = true
+                    cancelled = false
                     uid = null
-                    summary = null
+                    rawSummary = null
                     description = null
-                    location = null
+                    rawLocation = null
                     startsAt = null
                 }
 
                 "END:VEVENT" -> {
-                    if (inEvent && startsAt != null && !summary.isNullOrBlank()) {
+                    val start = startsAt
+                    val summary = rawSummary?.let(::decodeIcalText)
+                    if (inEvent && !cancelled && start != null && !summary.isNullOrBlank()) {
                         events += ParsedIcalEvent(
                             uid = uid,
+                            idSeed = uid?.takeIf { it.isNotBlank() }
+                                ?: "${legacyIcalIdentityText(rawSummary.orEmpty())}|${start}|" +
+                                    legacyIcalIdentityText(rawLocation.orEmpty()),
                             summary = summary.orEmpty(),
                             description = description,
-                            location = location,
-                            startsAtEpochMillis = startsAt!!
+                            location = rawLocation?.let(::decodeIcalText),
+                            startsAtEpochMillis = start
                         )
                     }
                     inEvent = false
@@ -152,19 +143,14 @@ class IcalImporter {
                 else -> {
                     if (!inEvent) return@forEach
 
-                    val separatorIndex = line.indexOf(':')
-                    if (separatorIndex <= 0) return@forEach
-
-                    val property = line.substring(0, separatorIndex)
-                    val value = line.substring(separatorIndex + 1)
-                    val key = property.substringBefore(';').uppercase(Locale.ROOT)
-                    val params = parseParams(property)
+                    val (key, value, params) = parseIcalContentLine(line) ?: return@forEach
 
                     when (key) {
-                        "UID" -> uid = unescapeIcalText(value)
-                        "SUMMARY" -> summary = unescapeIcalText(value)
-                        "DESCRIPTION" -> description = unescapeIcalText(value)
-                        "LOCATION" -> location = unescapeIcalText(value)
+                        "UID" -> uid = legacyIcalIdentityText(value)
+                        "STATUS" -> cancelled = cancelled || value.trim().equals("CANCELLED", ignoreCase = true)
+                        "SUMMARY" -> rawSummary = value
+                        "DESCRIPTION" -> description = decodeIcalText(value)
+                        "LOCATION" -> rawLocation = value
                         "DTSTART" -> startsAt = parseDateTime(value, params["TZID"])
                     }
                 }
@@ -179,14 +165,29 @@ class IcalImporter {
             .map(String::trim)
             .filter(String::isNotEmpty)
 
-        require(lines.firstOrNull() == "BEGIN:VCALENDAR" && lines.lastOrNull() == "END:VCALENDAR") {
+        require(lines.firstOrNull().equals("BEGIN:VCALENDAR", ignoreCase = true) &&
+            lines.lastOrNull().equals("END:VCALENDAR", ignoreCase = true)) {
             "Ungültige iCal-Antwort"
         }
-        require(lines.count { it == "BEGIN:VCALENDAR" } == 1 &&
-            lines.count { it == "END:VCALENDAR" } == 1 &&
-            lines.count { it == "BEGIN:VEVENT" } == lines.count { it == "END:VEVENT" }) {
-            "Unvollständige iCal-Antwort"
+        // Equal counts do not prove that components close in order. A
+        // malformed response must not replace the last imported snapshot.
+        val open = ArrayDeque<String>()
+        for (index in 1 until lines.lastIndex) {
+            val line = lines[index]
+            when {
+                line.startsWith("BEGIN:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(component.isNotBlank() && component != "VCALENDAR" &&
+                        (component != "VEVENT" || open.isEmpty())) { "Unvollständige iCal-Antwort" }
+                    open.addLast(component)
+                }
+                line.startsWith("END:", ignoreCase = true) -> {
+                    val component = line.substringAfter(':').uppercase(Locale.ROOT)
+                    require(open.removeLastOrNull() == component) { "Unvollständige iCal-Antwort" }
+                }
+            }
         }
+        require(open.isEmpty()) { "Unvollständige iCal-Antwort" }
         return lines
     }
 
@@ -205,21 +206,6 @@ class IcalImporter {
         return output
     }
 
-    private fun parseParams(property: String): Map<String, String> {
-        val parts = property.split(';')
-        if (parts.size <= 1) return emptyMap()
-
-        return parts.drop(1)
-            .mapNotNull { part ->
-                val idx = part.indexOf('=')
-                if (idx <= 0) return@mapNotNull null
-                val key = part.substring(0, idx).uppercase(Locale.ROOT)
-                val value = part.substring(idx + 1)
-                key to value
-            }
-            .toMap()
-    }
-
     private fun parseDateTime(value: String, tzid: String?): Long? {
         if (value.length == 8) {
             return runCatching {
@@ -228,28 +214,7 @@ class IcalImporter {
             }.getOrNull()
         }
 
-        if (value.endsWith("Z")) {
-            val utcFormatter = DateTimeFormatterBuilder()
-                .appendPattern("yyyyMMdd'T'HHmm")
-                .optionalStart().appendPattern("ss").optionalEnd()
-                .appendLiteral('Z')
-                .toFormatter(Locale.ROOT)
-
-            return runCatching {
-                val localDateTime = LocalDateTime.parse(value, utcFormatter)
-                localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
-            }.getOrNull()
-        }
-
-        val localFormatter = DateTimeFormatterBuilder()
-            .appendPattern("yyyyMMdd'T'HHmm")
-            .optionalStart().appendPattern("ss").optionalEnd()
-            .toFormatter(Locale.ROOT)
-
-        return runCatching {
-            val localDateTime = LocalDateTime.parse(value, localFormatter)
-            localDateTime.atZone(resolveZone(tzid)).toInstant().toEpochMilli()
-        }.getOrNull()
+        return parseIcalTimedMillis(value) { resolveZone(tzid) }
     }
 
     private fun resolveZone(tzid: String?): ZoneId {
@@ -325,16 +290,6 @@ class IcalImporter {
                 replacement.lowercase(Locale.ROOT)
             }
         }
-    }
-
-    private fun unescapeIcalText(value: String): String {
-        return value
-            .replace("\\n", "\n")
-            .replace("\\N", "\n")
-            .replace("\\,", ",")
-            .replace("\\;", ";")
-            .replace("\\\\", "\\")
-            .trim()
     }
 
     private fun extractSubjectFromKeywordPattern(text: String): String? {
