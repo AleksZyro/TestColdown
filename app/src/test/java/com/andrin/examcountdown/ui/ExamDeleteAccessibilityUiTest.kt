@@ -42,8 +42,15 @@ class ExamDeleteAccessibilityUiTest {
             CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
                 ExamCountdownTheme(darkTheme = true) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                        NextExamHero(next, buildExamPresentation(next), now, emptyList(), {},
-                            onDelete = { choices.add(next.id) })
+                        NextExamHero(
+                            sectionTitle = "Nächste Prüfung",
+                            exam = next,
+                            presentation = buildExamPresentation(next),
+                            now = now,
+                            collisions = emptyList(),
+                            onPlanStudy = {},
+                            onDelete = { choices.add(next.id) }
+                        )
                         ExamCard(later, buildExamPresentation(later), now, emptyList(), {},
                             onDelete = { choices.add(later.id) })
                     }
