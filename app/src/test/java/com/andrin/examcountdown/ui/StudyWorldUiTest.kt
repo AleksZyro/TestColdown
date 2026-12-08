@@ -4,24 +4,30 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
@@ -35,6 +41,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableLesson
+import com.andrin.examcountdown.ui.tabs.ExamSearchAndFilterCard
+import com.andrin.examcountdown.ui.tabs.ExamSortMode
+import com.andrin.examcountdown.ui.tabs.ExamWindowFilter
 import com.andrin.examcountdown.ui.tabs.ExamsTabContent
 import com.andrin.examcountdown.ui.tabs.TimetableTabContent
 import com.andrin.examcountdown.ui.tabs.events.ExamsTabEvent
@@ -62,15 +71,20 @@ class StudyWorldUiTest {
     private val exam = Exam(id = "sample", title = "Lineare Funktionen", subject = "Mathematik",
         startsAtEpochMillis = System.currentTimeMillis() + 86_400_000L)
 
-    private fun show(dark: Boolean, empty: Boolean = false, accessible: Boolean = false,
-                     onEvent: (ExamsTabEvent) -> Unit = {}) {
+    private fun show(
+        dark: Boolean,
+        empty: Boolean = false,
+        accessible: Boolean = false,
+        exams: List<Exam> = listOf(exam),
+        onEvent: (ExamsTabEvent) -> Unit = {}
+    ) {
         compose.setContent {
             renderedView = LocalView.current
             ExamCountdownTheme(darkTheme = dark, accessibilityMode = accessible) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ExamsTabContent(
-                        ExamsTabUiState(exams = if (empty) emptyList() else listOf(exam),
-                            showSetupGuideCard = false), onEvent
+                        ExamsTabUiState(exams = if (empty) emptyList() else exams,
+                            showSetupGuideCard = false), onEvent = onEvent
                     )
                 }
             }
@@ -109,6 +123,79 @@ class StudyWorldUiTest {
         compose.onNodeWithText("Lernen planen").assertIsDisplayed().performClick()
         assertTrue(planned)
         screenshot("exams-light")
+    }
+
+    @Test fun theUpcomingExamIsPlacedAboveSearchOnTheRealScreen() {
+        show(dark = false)
+        compose.onNodeWithText("Deine Prüfungen").assertDoesNotExist()
+        val examTop = compose.onNodeWithText("Nächste Prüfung").fetchSemanticsNode().boundsInRoot.top
+        val searchTop = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("Next exam must be above the search controls", examTop < searchTop)
+    }
+
+    @Test fun activeSubjectAndTimeWindowRemainVisibleWithNarrowLargeText() {
+        val active = "Mathematik"
+        compose.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.6f)) {
+                ExamCountdownTheme {
+                    Box(Modifier.width(260.dp)) {
+                        ExamSearchAndFilterCard(
+                            resultCount = 1, query = "Algebra, Gleichungen und lange Prüfungsbeschreibung",
+                            onQueryChange = {}, selectedSubject = active, subjects = listOf("Alle Fächer", active),
+                            onSubjectSelected = {}, selectedWindow = ExamWindowFilter.NEXT_7,
+                            onWindowSelected = {}, simpleModeEnabled = false, showSortOptions = true,
+                            selectedSortMode = ExamSortMode.NEXT_FIRST, onSortModeSelected = {}, onReset = {}
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Filter Mathematik entfernen").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Filter 7 Tage entfernen").assertIsDisplayed()
+    }
+
+    @Test fun activeSubjectStaysUntilExplicitlyClearedAfterTheLastMatchingExamDisappears() {
+        val biology = exam.copy(id = "bio", title = "Zellteilung", subject = "Biologie",
+            startsAtEpochMillis = exam.startsAtEpochMillis + 86_400_000L)
+        val currentExams = mutableStateOf(listOf(exam, biology))
+        compose.setContent {
+            ExamCountdownTheme {
+                ExamsTabContent(ExamsTabUiState(exams = currentExams.value, showSetupGuideCard = false)) {}
+            }
+        }
+
+        compose.onNodeWithText("Filter").performClick()
+        compose.onAllNodesWithText("Biologie").onFirst().performClick()
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+
+        compose.runOnIdle { currentExams.value = listOf(exam) }
+
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+        compose.onNodeWithText("0 Prüfungen").assertIsDisplayed()
+        compose.onNodeWithText(exam.title).assertDoesNotExist()
+
+        compose.runOnIdle { currentExams.value = listOf(exam, biology) }
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertIsDisplayed()
+        compose.onNodeWithText(biology.title).assertIsDisplayed()
+        compose.onNodeWithText(exam.title).assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").performClick()
+        compose.onNodeWithContentDescription("Filter Biologie entfernen").assertDoesNotExist()
+        compose.onNodeWithText(exam.title).assertIsDisplayed()
+    }
+
+    @Test fun theFocusAndRemainingExamsCanBeReadTogether() {
+        show(dark = true, exams = listOf(
+            exam.copy(startsAtEpochMillis = exam.startsAtEpochMillis + 18_000_000L),
+            exam.copy(id = "literature", title = "Literatur", subject = "Englisch",
+                startsAtEpochMillis = exam.startsAtEpochMillis + 172_800_000L),
+            exam.copy(id = "science", title = "Mechanik", subject = "Physik",
+                startsAtEpochMillis = exam.startsAtEpochMillis + 259_200_000L)
+        ))
+        compose.onNodeWithText("Nächste Prüfung").assertIsDisplayed()
+        compose.onNodeWithText("Literatur").assertIsDisplayed()
+        screenshot("exams-overview")
     }
 
     @Test fun darkThemeKeepsTheStudyActionReadable() {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +144,7 @@ import com.andrin.examcountdown.model.TimetableChangeType
 import com.andrin.examcountdown.model.TimetableLesson
 import com.andrin.examcountdown.ui.tabs.AgendaTabContent
 import com.andrin.examcountdown.ui.tabs.ExamsTabContent
+import com.andrin.examcountdown.ui.tabs.SavedExamNotice
 import com.andrin.examcountdown.ui.tabs.GradesTabContent
 import com.andrin.examcountdown.ui.tabs.TimetableTabContent
 import com.andrin.examcountdown.ui.tabs.events.AgendaTabEvent
@@ -249,6 +252,7 @@ fun ExamCountdownScreen(
     val gradesTabUiState by viewModel.gradesTabUiState.collectAsStateWithLifecycle()
     val isDarkMode = isAppDarkTheme()
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var savedExamNoticeId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIcalDialog by rememberSaveable { mutableStateOf(false) }
     var showOnboardingDialog by rememberSaveable { mutableStateOf(false) }
     var showReminderSettingsDialog by rememberSaveable { mutableStateOf(false) }
@@ -560,7 +564,8 @@ fun ExamCountdownScreen(
                     startsAtMillis = examMillis,
                     reminderAtMillis = reminderAtMillis,
                     reminderLeadTimesMinutes = reminderLeadTimes,
-                    studySessions = studySessions
+                    studySessions = studySessions,
+                    onSaved = { savedExamNoticeId = it }
                 )
             }
         )
@@ -1226,6 +1231,19 @@ fun ExamCountdownScreen(
                 when (selectedTab) {
                     HomeTab.EXAMS -> ExamsTabContent(
                         state = examsTabUiState,
+                        savedExamNotice = savedExamNoticeId?.let { examId ->
+                            SavedExamNotice(examId) { hidden, reveal ->
+                                if (hidden && snackbarHostState.showSnackbar(
+                                        message = "Prüfung gespeichert. Aktive Filter blenden sie aus.",
+                                        actionLabel = "Einblenden",
+                                        duration = SnackbarDuration.Long
+                                    ) == SnackbarResult.ActionPerformed
+                                ) {
+                                    reveal()
+                                }
+                                if (savedExamNoticeId == examId) savedExamNoticeId = null
+                            }
+                        },
                         onEvent = { event ->
                             when (event) {
                                 ExamsTabEvent.OpenIcalImport -> {
@@ -1877,9 +1895,26 @@ private fun AddExamDialog(
         }
     }
 
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+    val titleFirst = landscape && configuration.screenHeightDp < 400
+    val titleField: @Composable () -> Unit = {
+        AppTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text(if (titleFirst) "Titel der neuen Prüfung" else "Titel / Prüfung") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+    val dialogHeading: @Composable () -> Unit = { Text("Neue Prüfung") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Neue Prüfung") },
+        modifier = if (landscape) Modifier.widthIn(max = 560.dp).fillMaxWidth(0.94f) else Modifier,
+        properties = DialogProperties(usePlatformDefaultWidth = !landscape),
+        // The compact view names the action on its first field instead of taking another row.
+        // Its layout does not depend on keyboard visibility or stale window insets.
+        title = if (titleFirst) null else dialogHeading,
         text = {
             Column(
                 modifier = Modifier
@@ -1887,6 +1922,7 @@ private fun AddExamDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (titleFirst) titleField()
                 AppTextField(
                     value = subject,
                     onValueChange = { subject = it },
@@ -1895,13 +1931,7 @@ private fun AddExamDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                AppTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Titel / Prüfung") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (!titleFirst) titleField()
 
                 AppTextField(
                     value = location,

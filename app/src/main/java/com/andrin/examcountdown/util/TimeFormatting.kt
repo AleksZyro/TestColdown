@@ -74,7 +74,7 @@ fun formatCountdown(epochMillis: Long, nowMillis: Long = System.currentTimeMilli
     val minutes = totalMinutes % 60L
 
     return when {
-        days > 0 -> "in ${days} Tagen ${hours} Std ${minutes} Min"
+        days > 0 -> "in $days ${if (days == 1L) "Tag" else "Tagen"} $hours Std $minutes Min"
         hours > 0 -> "in ${hours} Std ${minutes} Min"
         else -> "in ${minutes} Min"
     }
