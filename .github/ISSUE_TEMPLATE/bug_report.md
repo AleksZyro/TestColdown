@@ -6,6 +6,8 @@ labels: bug
 assignees: ''
 ---
 
+> Der Fehlerbericht ist öffentlich. Entferne persönliche iCal-Abolinks, Passwörter, Tokens, Namen, Noten und echte Schultermine aus Texten, Logs und Screenshots. Verwende nach Möglichkeit fiktive Beispieldaten. [Sicherheitslücken privat melden](https://github.com/Momik-jpg/TestColdown/security/advisories/new).
+
 ## Zusammenfassung
 
 Kurze Beschreibung des Problems.
@@ -29,7 +31,8 @@ Was passiert stattdessen?
 - App-Version:
 - Gerät:
 - Android-Version:
+- Bei Anzeigeproblemen: Schriftgrösse, Anzeigegrösse, Hell-/Dunkelmodus und Ausrichtung
 
 ## Logs / Screenshots
 
-Optional: Stacktrace, Logcat oder Screenshot einfügen.
+Optional: Bereinigte Logs oder Screenshots mit Beispieldaten anhängen.
