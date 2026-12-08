@@ -25,9 +25,14 @@ data class WidgetTimelineItem(
 )
 
 object WidgetContentLoader {
-    fun loadUpcomingItems(context: Context, appWidgetId: Int, limit: Int, nextOnly: Boolean = false): List<WidgetTimelineItem> {
+    fun loadUpcomingItems(
+        context: Context,
+        appWidgetId: Int,
+        limit: Int,
+        nextOnly: Boolean = false,
+        now: Long = SchoolTime.nowMillis()
+    ): List<WidgetTimelineItem> {
         val config = WidgetPreferences.readConfig(context, appWidgetId)
-        val now = System.currentTimeMillis()
         val items = runBlocking {
             val repository = ExamRepository(context.applicationContext)
             val exams = repository.readSnapshot()

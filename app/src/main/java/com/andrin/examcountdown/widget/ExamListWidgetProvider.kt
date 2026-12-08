@@ -5,14 +5,18 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import com.andrin.examcountdown.worker.IcalSyncScheduler
+import com.andrin.examcountdown.util.SchoolTime
 
 class ExamListWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == WidgetIntents.ACTION_REFRESH || intent.action == "com.andrin.examcountdown.widget.LIST_REFRESH") {
-            IcalSyncScheduler.syncNow(context.applicationContext)
+        if (!handleWidgetRefreshTap(
+                context, intent, ExamListWidgetProvider::class.java,
+                legacyAction = "com.andrin.examcountdown.widget.LIST_REFRESH",
+                render = Companion::updateWidgets
+            )
+        ) {
+            super.onReceive(context, intent)
         }
-        super.onReceive(context, intent)
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -31,12 +35,15 @@ class ExamListWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun updateWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+            val now = SchoolTime.nowMillis()
             appWidgetIds.forEach { id ->
                 val config = WidgetPreferences.readConfig(context, id)
                 val options = appWidgetManager.getAppWidgetOptions(id)
-                val items = WidgetContentLoader.loadUpcomingItems(context, id,
-                    widgetRowLimit(widgetHeight(options, 320), config.compact, context.resources.configuration.fontScale))
-                val views = WidgetPresentation.list(context, id, config, items, options, System.currentTimeMillis())
+                val items = WidgetContentLoader.loadUpcomingItems(
+                    context, id, widgetRowLimit(widgetHeight(options, 320), config.compact, context.resources.configuration.fontScale),
+                    now = now
+                )
+                val views = WidgetPresentation.list(context, id, config, items, options, now)
                 appWidgetManager.updateAppWidget(id, views)
             }
         }
