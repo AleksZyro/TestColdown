@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.model.isManual
 import com.andrin.examcountdown.domain.usecase.DetectScheduleCollisionsUseCase
 import com.andrin.examcountdown.ui.StudyWorldHeader
 import com.andrin.examcountdown.ui.ExamPresentation
@@ -248,6 +249,7 @@ internal fun ExamsTabContent(
                     now = now,
                     collisions = collisionMap[exam.id].orEmpty(),
                     onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
+                    onEdit = if (exam.isManual) ({ onEvent(ExamsTabEvent.EditExam(exam)) }) else null,
                     onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
                 )
             }
@@ -346,6 +348,7 @@ internal fun ExamsTabContent(
                         now = now,
                         collisions = collisionMap[exam.id].orEmpty(),
                         onPlanStudy = { onEvent(ExamsTabEvent.PlanStudy(exam)) },
+                        onEdit = if (exam.isManual) ({ onEvent(ExamsTabEvent.EditExam(exam)) }) else null,
                         onDelete = { onEvent(ExamsTabEvent.DeleteExam(exam)) }
                     )
                 }

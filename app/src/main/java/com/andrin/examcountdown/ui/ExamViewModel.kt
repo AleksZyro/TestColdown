@@ -8,6 +8,7 @@ import com.andrin.examcountdown.data.AppBackup
 import com.andrin.examcountdown.data.AppLockVerificationResult
 import com.andrin.examcountdown.data.CollisionRuleSettings
 import com.andrin.examcountdown.data.ExamRepository
+import com.andrin.examcountdown.data.PreparedBackupRestore
 import com.andrin.examcountdown.data.IcalSyncEngine
 import com.andrin.examcountdown.data.SyncDiagnostics
 import com.andrin.examcountdown.data.QuietHoursConfig
@@ -17,6 +18,7 @@ import com.andrin.examcountdown.data.SyncStatus
 import com.andrin.examcountdown.data.formatIcalConnectionPreview
 import com.andrin.examcountdown.data.toSyncErrorMessage
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.reminder.normalizedReminderLeadTimes
 import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.reminder.ExamReminderScheduler
@@ -264,9 +266,12 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         reminderAtMillis: Long?,
         reminderLeadTimesMinutes: List<Long> = emptyList(),
         studySessions: List<SchoolEvent> = emptyList(),
-        onSaved: (String) -> Unit = {}
+        onSaved: (String?) -> Unit = {}
     ) {
-        if (title.isBlank()) return
+        if (title.isBlank()) {
+            onSaved(null)
+            return
+        }
         viewModelScope.launch {
             val normalizedLeadTimes = reminderLeadTimesMinutes
                 .map { it.coerceAtLeast(1L) }
@@ -281,13 +286,42 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 reminderAtEpochMillis = reminderAtMillis,
                 reminderLeadTimesMinutes = normalizedLeadTimes
             )
-            repository.addExam(exam)
-            onSaved(exam.id)
-            if (studySessions.isNotEmpty()) {
-                repository.addCustomEvents(studySessions)
+            try {
+                repository.addExam(exam, studySessions)
+            } catch (_: java.io.IOException) {
+                onSaved(null)
+                return@launch
             }
+            onSaved(exam.id)
             ExamReminderScheduler.scheduleExamReminder(getApplication(), exam)
             WidgetUpdater.updateAll(getApplication())
+        }
+    }
+
+    fun editExam(
+        original: Exam,
+        updated: Exam,
+        onSaved: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            val saved = try {
+                repository.updateManualExam(original, updated)
+            } catch (_: java.io.IOException) {
+                false
+            }
+            if (saved && original != updated) {
+                // Workers read the latest title/location at delivery. Only replace
+                // pending work when the schedule itself has changed.
+                if (original.startsAtEpochMillis != updated.startsAtEpochMillis ||
+                    original.reminderAtEpochMillis != updated.reminderAtEpochMillis ||
+                    original.normalizedReminderLeadTimes() != updated.normalizedReminderLeadTimes()
+                ) {
+                    ExamReminderScheduler.clearStoredExamReminders(getApplication(), updated.id)
+                    ExamReminderScheduler.scheduleExamReminder(getApplication(), updated)
+                }
+                WidgetUpdater.updateAll(getApplication())
+            }
+            onSaved(saved)
         }
     }
 
@@ -442,18 +476,14 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportBackupJson(onDone: (Result<String>) -> Unit) {
-        viewModelScope.launch {
-            val result = runCatching { repository.exportBackupJson() }
-            onDone(result)
-        }
-    }
+    internal suspend fun prepareBackupRestore(raw: String): PreparedBackupRestore =
+        repository.prepareBackupRestore(raw)
 
-    fun importBackupJson(raw: String, onDone: (Result<AppBackup>) -> Unit) {
+    internal fun restoreBackup(prepared: PreparedBackupRestore, onDone: (Result<AppBackup>) -> Unit) {
         viewModelScope.launch {
             val result = runCatching {
                 val previousExams = repository.readSnapshot()
-                val backup = repository.importBackupJson(raw)
+                val backup = repository.restoreBackup(prepared)
                 val restoredExams = repository.readSnapshot()
                 reminderIdsInvalidatedByRestore(previousExams, restoredExams).forEach { examId ->
                     ExamReminderScheduler.clearStoredExamReminders(getApplication(), examId)
@@ -604,6 +634,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
             ExamsTabEvent.OpenHelp,
             ExamsTabEvent.OpenSyncDiagnostics,
             ExamsTabEvent.AddExam,
+            is ExamsTabEvent.EditExam,
             is ExamsTabEvent.PlanStudy -> Unit
         }
     }
@@ -683,6 +714,19 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 val error = throwable.message?.takeIf { it.isNotBlank() } ?: "Unbekannter Fehler"
                 onDone("Löschen fehlgeschlagen: $error")
             }
+        }
+    }
+
+    fun saveStudySessions(examId: String, events: List<SchoolEvent>, onSaved: (Int?) -> Unit) {
+        viewModelScope.launch {
+            val added = try {
+                repository.addStudySessions(examId, events)
+            } catch (_: java.io.IOException) {
+                onSaved(null)
+                return@launch
+            }
+            onSaved(added)
+            if (added > 0) WidgetUpdater.updateAll(getApplication())
         }
     }
 

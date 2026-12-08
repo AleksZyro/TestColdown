@@ -49,9 +49,10 @@ class ExamDeleteAccessibilityUiTest {
                             now = now,
                             collisions = emptyList(),
                             onPlanStudy = {},
+                            onEdit = null,
                             onDelete = { choices.add(next.id) }
                         )
-                        ExamCard(later, buildExamPresentation(later), now, emptyList(), {},
+                        ExamCard(later, buildExamPresentation(later), now, emptyList(), {}, onEdit = null,
                             onDelete = { choices.add(later.id) })
                     }
                 }

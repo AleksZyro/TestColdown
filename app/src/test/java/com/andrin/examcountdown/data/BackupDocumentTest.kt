@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.data
 
 import com.andrin.examcountdown.model.Exam
+import com.andrin.examcountdown.model.SchoolEvent
 import com.andrin.examcountdown.model.TimetableLesson
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -12,6 +13,30 @@ import org.junit.Test
 
 class BackupDocumentTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test fun previewUsesTheSameDistinctSortedEntriesAsRestore() {
+        val later = Exam(id = "later", title = "Später", startsAtEpochMillis = 2_000L)
+        val former = Exam(id = "earlier", title = "Früher", startsAtEpochMillis = 1_000L)
+        val event = SchoolEvent(id = "event", title = "Test", startsAtEpochMillis = 3_000L, endsAtEpochMillis = 4_000L)
+        val backup = AppBackup(
+            exams = listOf(later, former, later.copy(title = "Duplikat")),
+            events = listOf(event, event)
+        )
+
+        val prepared = prepareBackupDocument(json, encodeBackupDocument(json, backup))
+
+        assertEquals(listOf(former, later), prepared.exams)
+        assertEquals(listOf(event), prepared.events)
+        assertTrue(prepared.lessons.isEmpty())
+        assertTrue(prepared.changes.isEmpty())
+        assertEquals(backup, prepared.source)
+    }
+
+    @Test fun previewRejectsMalformedInputButRecognizesAValidEmptyBackup() {
+        assertThrows(IllegalArgumentException::class.java) { prepareBackupDocument(json, "{}") }
+        val prepared = prepareBackupDocument(json, encodeBackupDocument(json, AppBackup()))
+        assertEquals(0, prepared.exams.size + prepared.lessons.size + prepared.events.size + prepared.changes.size)
+    }
 
     @Test fun unrelatedJsonAndVersionAloneAreNotRestorable() {
         for (raw in listOf("{}", """{"unrelated":"notes"}""", """{"schemaVersion":10}""", "[]")) {
