@@ -221,6 +221,7 @@ class BlueNavigationUiTest {
         SchoolTime.nowProvider = { noon }
         try {
             compose.setContent {
+                renderedView = LocalView.current
                 ExamCountdownTheme {
                     Surface(Modifier.fillMaxSize()) {
                         EventsTimelineContent(
