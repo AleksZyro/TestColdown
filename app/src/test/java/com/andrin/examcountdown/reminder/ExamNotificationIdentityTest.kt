@@ -4,8 +4,10 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.NotificationChannel
 import androidx.test.core.app.ApplicationProvider
 import com.andrin.examcountdown.worker.ExamReminderWorker
+import com.andrin.examcountdown.worker.ReminderPostResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -72,7 +74,34 @@ class ExamNotificationIdentityTest {
         assertEquals(setOf("Zweite"), titles())
     }
 
-    private fun show(id: String, title: String) {
+    @Test
+    fun appDisabledIsNotReportedAsSubmittedEvenWithPermissionGranted() {
+        shadowOf(manager).setNotificationsEnabled(false)
+        try {
+            assertEquals(ReminderPostResult.AppNotificationsDisabled, show(first, "Test"))
+            assertEquals(emptySet<String?>(), titles())
+        } finally {
+            shadowOf(manager).setNotificationsEnabled(true)
+        }
+    }
+
+    @Test
+    fun disabledReminderChannelIsDistinguishedFromAppPermission() {
+        manager.createNotificationChannel(NotificationChannel(
+            ExamNotificationManager.CHANNEL_ID, "Prüfungserinnerungen",
+            NotificationManager.IMPORTANCE_NONE
+        ))
+        assertEquals(ReminderPostResult.ReminderChannelDisabled, show(first, "Test"))
+        assertEquals(emptySet<String?>(), titles())
+    }
+
+    @Test
+    fun enabledNotificationsAreSubmitted() {
+        assertEquals(ReminderPostResult.Submitted, show(first, "Test"))
+        assertEquals(setOf("Test"), titles())
+    }
+
+    private fun show(id: String, title: String): ReminderPostResult =
         ExamReminderWorker.showImmediateNotification(
             context = app,
             examId = id,
@@ -81,7 +110,6 @@ class ExamNotificationIdentityTest {
             startsAtMillis = System.currentTimeMillis() + 90L * 60L * 1000L,
             reminderLabel = null
         )
-    }
 
     private fun titles(): Set<String?> = manager.activeNotifications.map {
         it.notification.extras.getString(Notification.EXTRA_TITLE)

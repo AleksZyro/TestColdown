@@ -5,6 +5,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import androidx.work.await
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
@@ -17,8 +18,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 object ExamReminderScheduler {
-    private const val WORK_PREFIX = "exam-reminder-"
-
     suspend fun scheduleExamReminder(
         context: Context,
         exam: Exam,
@@ -35,8 +34,8 @@ object ExamReminderScheduler {
         cancelExamReminder(context, exam.id)
 
         val now = System.currentTimeMillis()
-        triggers.forEachIndexed { index, trigger ->
-            if (trigger.triggerAtMillis <= now) return@forEachIndexed
+        triggers.forEach { trigger ->
+            if (trigger.triggerAtMillis <= now) return@forEach
 
             // The worker reads the current title and room from storage.
             val inputData = Data.Builder()
@@ -52,7 +51,7 @@ object ExamReminderScheduler {
                 .build()
 
             WorkManager.getInstance(appContext).enqueueUniqueWork(
-                uniqueName(exam.id, index, trigger.triggerAtMillis),
+                deliverySlotName(exam.id, exam.startsAtEpochMillis, trigger.triggerAtMillis, snooze = false),
                 ExistingWorkPolicy.REPLACE,
                 request
             )
@@ -68,8 +67,38 @@ object ExamReminderScheduler {
         // Keep deliberate snoozes through ordinary rescheduling, but cancel even
         // legacy untagged snoozes when their exam or reminder is replaced.
         WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
+        WorkManager.getInstance(context).cancelAllWorkByTag(quietDeliveryTag(examId))
         ExamNotificationManager.dismissReminder(context, examId)
     }
+
+    internal suspend fun deferDeliveryUntilQuietHoursEnd(
+        context: Context,
+        examId: String,
+        startsAtMillis: Long,
+        deliverAtMillis: Long,
+        nowMillis: Long,
+        snooze: Boolean
+    ) {
+        val data = Data.Builder()
+            .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
+            .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
+            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Nach stiller Zeit")
+            .putBoolean(ExamReminderWorker.KEY_SNOOZE, snooze)
+            .build()
+        val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
+            .setInitialDelay((deliverAtMillis - nowMillis).coerceAtLeast(1L), TimeUnit.MILLISECONDS)
+            .setInputData(data)
+            .addTag(quietDeliveryTag(examId))
+            .apply { if (snooze) addTag(quietSnoozeTag(examId)) }
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            deliverySlotName(examId, startsAtMillis, deliverAtMillis, snooze),
+            ExistingWorkPolicy.KEEP,
+            request
+        ).await()
+    }
+
+    internal fun quietDeliveryTag(examId: String): String = "exam-reminder-quiet-tag-$examId"
 
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
@@ -99,6 +128,7 @@ object ExamReminderScheduler {
         val inputData = Data.Builder()
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
+            .putBoolean(ExamReminderWorker.KEY_SNOOZE, true)
             .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Erneut in ${delay} Min")
             .build()
 
@@ -107,20 +137,34 @@ object ExamReminderScheduler {
             .setInputData(inputData)
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
+        val workManager = WorkManager.getInstance(context)
+        workManager.enqueueUniqueWork(
             snoozeWorkName(examId),
             ExistingWorkPolicy.REPLACE,
             request
         )
+        // A previous snooze may have finished by queuing a separate quiet-end
+        // delivery. Replacing its original work does not cancel that delivery.
+        workManager.cancelAllWorkByTag(quietSnoozeTag(examId))
     }
+
+    private fun quietSnoozeTag(examId: String): String = "exam-reminder-quiet-snooze-tag-$examId"
 
     private data class ReminderTrigger(
         val triggerAtMillis: Long,
         val label: String
     )
 
-    private fun uniqueName(examId: String, index: Int, triggerAtMillis: Long): String {
-        return "$WORK_PREFIX$examId-$index-$triggerAtMillis"
+    private fun deliverySlotName(
+        examId: String,
+        startsAtMillis: Long,
+        triggerAtMillis: Long,
+        snooze: Boolean
+    ): String {
+        // Ordinary requests and late automatic requests compete for the same
+        // exam occurrence and instant. A deliberate snooze has its own slot.
+        val kind = if (snooze) "snooze-slot" else "slot"
+        return "exam-reminder-$kind-$examId-$startsAtMillis-$triggerAtMillis"
     }
 
     private fun workTag(examId: String): String = "exam-reminder-tag-$examId"
