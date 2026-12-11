@@ -19,6 +19,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+jacoco {
+    toolVersion = "0.8.8"
+}
+
 tasks.register<JacocoReport>("debugUnitTestCoverage") {
     dependsOn("testDebugUnitTest")
     executionData(tasks.withType<Test>().matching { it.name == "testDebugUnitTest" })
