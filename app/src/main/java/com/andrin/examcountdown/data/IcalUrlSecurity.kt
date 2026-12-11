@@ -69,6 +69,7 @@ private fun isPrivateIpv4Literal(host: String): Boolean {
         first == 169 && second == 254 -> true
         first == 172 && second in 16..31 -> true
         first == 192 && second == 168 -> true
+        first == 198 && second in 18..19 -> true
         first == 100 && second in 64..127 -> true
         first >= 224 -> true
         else -> false
@@ -82,6 +83,10 @@ private fun isPrivateIpv6Literal(host: String): Boolean {
         .substringBefore('%')
         .lowercase(Locale.ROOT)
     if (!normalized.contains(':')) return false
+    if (normalized.startsWith("::ffff:")) {
+        val mapped = normalized.removePrefix("::ffff:")
+        return isPrivateIpv4Literal(mapped) || mapped.contains(':')
+    }
     if (normalized == "::") return true
     if (normalized == "::1") return true
     if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true
