@@ -157,11 +157,17 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = true
     )
-    val appLockEnabled = repository.appLockEnabledFlow.stateIn(
+    val appLockEnabled = repository.appLockEnabledFlow.stateIn<Boolean?>(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = false
+        started = SharingStarted.Eagerly,
+        initialValue = null
     )
+    val appLockGraceMillis = repository.appLockGraceMillisFlow.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        0L
+    )
+
     val appLockBiometricEnabled = repository.appLockBiometricEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -696,6 +702,10 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.setAppLockBiometricEnabled(enabled)
         }
+    }
+
+    fun setAppLockGraceMillis(millis: Long) {
+        viewModelScope.launch { repository.setAppLockGraceMillis(millis) }
     }
 
     fun setScreenshotProtectionEnabled(enabled: Boolean) {
