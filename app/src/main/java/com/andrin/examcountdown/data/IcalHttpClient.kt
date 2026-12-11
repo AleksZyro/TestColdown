@@ -1,9 +1,15 @@
 package com.andrin.examcountdown.data
 
-import java.io.BufferedReader
+import com.andrin.examcountdown.BuildConfig
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.charset.Charset
+
+internal class IcalResponseTooLargeException :
+    IOException("Die iCal-Antwort überschreitet das Limit von 2 MB. Wähle, falls möglich, einen kleineren Kalender.")
 
 internal data class IcalHttpResponse(
     val body: String?,
@@ -17,7 +23,8 @@ internal object IcalHttpClient {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 20_000
     private const val MAX_REDIRECTS = 4
-    private const val MAX_RESPONSE_CHARS = 2_000_000
+    private const val MAX_RESPONSE_BYTES = 2_000_000
+    private val charsetParameter = Regex(""";\s*charset\s*=\s*(?:"([^"]+)"|([^;\s]+))""", RegexOption.IGNORE_CASE)
     @Volatile
     internal var connectionFactory: (String) -> HttpURLConnection = { url ->
         URL(url).openConnection() as HttpURLConnection
@@ -55,7 +62,7 @@ internal object IcalHttpClient {
                 instanceFollowRedirects = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "ExamCountdown/1.0")
+                setRequestProperty("User-Agent", "ExamCountdown/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "text/calendar, text/plain, */*")
                 previousEtag
                     ?.trim()
@@ -104,8 +111,13 @@ internal object IcalHttpClient {
                     throw IOException("HTTP-$code")
                 }
 
-                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                    readResponseWithLimit(reader, MAX_RESPONSE_CHARS)
+                val charsetName = connection.contentType?.let(charsetParameter::find)
+                    ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
+                val charset = charsetName?.let {
+                    runCatching { Charset.forName(it) }.getOrDefault(Charsets.UTF_8)
+                } ?: Charsets.UTF_8
+                val body = connection.inputStream.use { stream ->
+                    readResponseWithLimit(stream, charset)
                 }.ifBlank {
                     throw IOException("Leere iCal-Antwort")
                 }
@@ -123,19 +135,15 @@ internal object IcalHttpClient {
         }
     }
 
-    private fun readResponseWithLimit(reader: BufferedReader, maxChars: Int): String {
-        val out = StringBuilder()
-        val buffer = CharArray(8_192)
-        var totalChars = 0
+    private fun readResponseWithLimit(stream: InputStream, charset: Charset): String {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
         while (true) {
-            val read = reader.read(buffer)
+            val read = stream.read(buffer)
             if (read < 0) break
-            totalChars += read
-            if (totalChars > maxChars) {
-                throw IOException("iCal-Antwort zu groß")
-            }
-            out.append(buffer, 0, read)
+            if (out.size() + read > MAX_RESPONSE_BYTES) throw IcalResponseTooLargeException()
+            out.write(buffer, 0, read)
         }
-        return out.toString()
+        return out.toString(charset.name())
     }
 }

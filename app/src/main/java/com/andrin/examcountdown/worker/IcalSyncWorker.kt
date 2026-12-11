@@ -34,11 +34,17 @@ class IcalSyncWorker(
             SyncExecutionResult.NoUrls -> Result.success()
             is SyncExecutionResult.Success -> Result.success()
             is SyncExecutionResult.Failed -> {
-                if (result.retryable) Result.retry() else Result.success()
+                if (shouldRetryIcalWork(result.retryable, runAttemptCount)) Result.retry()
+                else Result.success() // The coordinator already saved the error. Keep future periodic runs scheduled.
             }
         }
     }
 }
+
+private const val MAX_SYNC_ATTEMPTS = 5
+
+internal fun shouldRetryIcalWork(retryable: Boolean, runAttemptCount: Int): Boolean =
+    retryable && runAttemptCount < MAX_SYNC_ATTEMPTS - 1
 
 object IcalSyncScheduler {
     private const val PERIODIC_WORK_NAME = "ical-sync-periodic"

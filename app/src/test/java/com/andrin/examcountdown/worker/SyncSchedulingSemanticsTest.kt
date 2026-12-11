@@ -8,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncSchedulingSemanticsTest {
+    @Test
+    fun failedSyncGetsAtMostFiveAttemptsPerRun() {
+        (0..3).forEach { assertTrue(shouldRetryIcalWork(retryable = true, runAttemptCount = it)) }
+        assertFalse(shouldRetryIcalWork(retryable = true, runAttemptCount = 4))
+        assertFalse(shouldRetryIcalWork(retryable = true, runAttemptCount = 5))
+        assertFalse(shouldRetryIcalWork(retryable = false, runAttemptCount = 0))
+    }
+
 
     @Test
     fun periodicSync_usesUpdatePolicy_forIntervalAndConstraintChanges() {
