@@ -1,15 +1,54 @@
 package com.andrin.examcountdown.data
 
+import com.andrin.examcountdown.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IcalHttpClientTest {
+    @Test
+    fun downloadRespectsServerCharsetAndSendsAppVersion() {
+        val body = "SUMMARY:Französisch · Prüfung"
+        val connection = FakeHttpConnection(
+            url = URL("https://example.com/calendar.ics"),
+            responseCodeValue = 200,
+            headers = mapOf("Content-Type" to "text/calendar; CHARSET=\"ISO-8859-1\""),
+            body = body.toByteArray(Charsets.ISO_8859_1)
+        )
+        IcalHttpClient.connectionFactory = { connection }
+        try {
+            assertEquals(body, IcalHttpClient.download("https://example.com/calendar.ics"))
+            assertEquals("ExamCountdown/${BuildConfig.VERSION_NAME}", connection.getRequestProperty("User-Agent"))
+        } finally {
+            IcalHttpClient.resetConnectionFactoryForTest()
+        }
+    }
+
+    @Test
+    fun downloadUsesUtf8ByDefaultAndLimitsBytesBeforeDecoding() {
+        var body = "ä".repeat(1_000_000)
+        IcalHttpClient.connectionFactory = {
+            FakeHttpConnection(URL(it), 200, body = body.toByteArray(Charsets.UTF_8))
+        }
+        try {
+            assertEquals(body, IcalHttpClient.download("https://example.com/calendar.ics"))
+            body += "ä"
+            val error = assertThrows(IcalResponseTooLargeException::class.java) {
+                IcalHttpClient.download("https://example.com/calendar.ics")
+            }
+            assertTrue(toSyncErrorMessage(error).contains("2 MB"))
+            assertFalse(shouldRetrySync(error))
+        } finally {
+            IcalHttpClient.resetConnectionFactoryForTest()
+        }
+    }
 
     @Test
     fun download_whenServerReturns304_usesPreviousMetadataAndNoBody() {
@@ -73,7 +112,7 @@ class IcalHttpClientTest {
         url: URL,
         private val responseCodeValue: Int,
         private val headers: Map<String, String?> = emptyMap(),
-        private val body: String? = null
+        private val body: ByteArray? = null
     ) : HttpURLConnection(url) {
         private val requestHeaders = mutableMapOf<String, String>()
 
@@ -101,7 +140,7 @@ class IcalHttpClientTest {
 
         override fun getInputStream(): ByteArrayInputStream {
             val content = body ?: throw IOException("No body configured for fake connection.")
-            return ByteArrayInputStream(content.toByteArray(Charsets.UTF_8))
+            return ByteArrayInputStream(content)
         }
     }
 }

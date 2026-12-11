@@ -40,6 +40,7 @@ internal fun shouldRetrySync(throwable: Throwable): Boolean {
         is SocketTimeoutException,
         is ConnectException -> true
         is SSLException -> false
+        is IcalResponseTooLargeException -> false
         is IOException -> {
             if (throwable is FileNotFoundException) return false
             when (extractHttpStatusCode(throwable.message)) {
