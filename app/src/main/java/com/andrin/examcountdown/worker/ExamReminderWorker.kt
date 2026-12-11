@@ -157,6 +157,14 @@ class ExamReminderWorker(
                 .setSubText(statusText ?: "Prüfungs-Erinnerung")
                 .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(context, ExamNotificationManager.CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_notification_exam)
+                        .setContentTitle("Prüfungserinnerung")
+                        .setContentText("Öffne die App für Details.")
+                        .build()
+                )
                 .setAutoCancel(true)
                 .setContentIntent(openAppPendingIntent)
 
