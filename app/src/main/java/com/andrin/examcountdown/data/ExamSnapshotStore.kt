@@ -12,6 +12,9 @@ import com.andrin.examcountdown.model.TimetableLesson
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -25,28 +28,36 @@ internal class ExamSnapshotStore(
     private val timetableChangesKey = stringPreferencesKey("timetable_changes_json")
 
     fun examsFlow(preferencesFlow: Flow<Preferences>): Flow<List<Exam>> = preferencesFlow
-        .map { preferences ->
-            decodeExams(preferences[examsKey])
+        .map { it[examsKey] }
+        .distinctUntilChanged()
+        .map { raw ->
+            decodeExams(raw)
                 .sortedBy { it.startsAtEpochMillis }
-        }
+        }.flowOn(Dispatchers.Default)
 
     fun lessonsFlow(preferencesFlow: Flow<Preferences>): Flow<List<TimetableLesson>> = preferencesFlow
-        .map { preferences ->
-            decodeLessons(preferences[lessonsKey])
+        .map { it[lessonsKey] }
+        .distinctUntilChanged()
+        .map { raw ->
+            decodeLessons(raw)
                 .sortedBy { it.startsAtEpochMillis }
-        }
+        }.flowOn(Dispatchers.Default)
 
     fun eventsFlow(preferencesFlow: Flow<Preferences>): Flow<List<SchoolEvent>> = preferencesFlow
-        .map { preferences ->
-            decodeEvents(preferences[eventsKey])
+        .map { it[eventsKey] }
+        .distinctUntilChanged()
+        .map { raw ->
+            decodeEvents(raw)
                 .sortedBy { it.startsAtEpochMillis }
-        }
+        }.flowOn(Dispatchers.Default)
 
     fun timetableChangesFlow(preferencesFlow: Flow<Preferences>): Flow<List<TimetableChangeEntry>> =
-        preferencesFlow.map { preferences ->
-            decodeTimetableChanges(preferences[timetableChangesKey])
+        preferencesFlow.map { it[timetableChangesKey] }
+            .distinctUntilChanged()
+            .map { raw ->
+            decodeTimetableChanges(raw)
                 .sortedByDescending { it.changedAtEpochMillis }
-        }
+        }.flowOn(Dispatchers.Default)
 
     suspend fun addExam(exam: Exam, studySessions: List<SchoolEvent> = emptyList()) {
         dataStore.edit { preferences ->
