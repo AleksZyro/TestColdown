@@ -112,7 +112,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -123,8 +122,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -253,7 +250,9 @@ fun ExamCountdownScreen(
     val simpleModeEnabled by viewModel.simpleModeEnabled.collectAsStateWithLifecycle()
     val lastSeenVersion by viewModel.lastSeenVersion.collectAsStateWithLifecycle()
     val showSetupGuideCard by viewModel.showSetupGuideCard.collectAsStateWithLifecycle()
-    val appLockEnabled by viewModel.appLockEnabled.collectAsStateWithLifecycle()
+    val appLockSetting by viewModel.appLockEnabled.collectAsStateWithLifecycle()
+    val appLockEnabled = appLockSetting ?: return
+    val appLockGraceMillis by viewModel.appLockGraceMillis.collectAsStateWithLifecycle()
     val appLockBiometricEnabled by viewModel.appLockBiometricEnabled.collectAsStateWithLifecycle()
     val screenshotProtectionEnabled by viewModel.screenshotProtectionEnabled.collectAsStateWithLifecycle()
     val examsTabUiState by viewModel.examsTabUiState.collectAsStateWithLifecycle()
@@ -292,16 +291,16 @@ fun ExamCountdownScreen(
     var isSyncingIcal by rememberSaveable { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     var lastContentTab by rememberSaveable { mutableStateOf(HomeTab.EXAMS) }
-    var appLockInitialized by rememberSaveable { mutableStateOf(false) }
-    var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
-    var biometricAutoPromptConsumed by rememberSaveable { mutableStateOf(false) }
-    var biometricUnlockError by rememberSaveable { mutableStateOf<String?>(null) }
+    val appLockSession: AppLockLifecycle = viewModel()
+    var appLockInitialized by appLockSession::isInitialized
+    var isAppUnlocked by appLockSession::isUnlocked
+    var biometricAutoPromptConsumed by remember { mutableStateOf(false) }
+    var biometricUnlockError by remember { mutableStateOf<String?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val hostActivity = remember(context) { context as? FragmentActivity }
-    val lifecycleOwner = LocalLifecycleOwner.current
     val biometricAvailable = remember(context) { isBiometricUnlockAvailable(context) }
     var pendingBackupImportRaw by remember { mutableStateOf<String?>(null) }
     var pendingBackupRestore by remember { mutableStateOf<PreparedBackupRestore?>(null) }
@@ -370,8 +369,7 @@ fun ExamCountdownScreen(
         selectedTab = initialTab
     }
 
-    LaunchedEffect(preferencesLoaded, appLockEnabled) {
-        if (!preferencesLoaded) return@LaunchedEffect
+    LaunchedEffect(appLockEnabled) {
         if (!appLockInitialized) {
             appLockInitialized = true
             isAppUnlocked = !appLockEnabled
@@ -386,21 +384,13 @@ fun ExamCountdownScreen(
         }
     }
 
-    DisposableEffect(lifecycleOwner, appLockEnabled, appLockInitialized) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (
-                event == Lifecycle.Event.ON_STOP &&
-                appLockEnabled &&
-                appLockInitialized
-            ) {
-                isAppUnlocked = false
-                biometricAutoPromptConsumed = false
-                biometricUnlockError = null
-            }
+    ObserveAppLockLifecycle(appLockSession, appLockGraceMillis, onLock = {
+        if (appLockEnabled && appLockInitialized && isAppUnlocked) {
+            isAppUnlocked = false
+            biometricAutoPromptConsumed = false
+            biometricUnlockError = null
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    })
 
     val onBiometricUnlockSuccess = rememberUpdatedState(newValue = {
         isAppUnlocked = true
@@ -484,13 +474,16 @@ fun ExamCountdownScreen(
     val backupDocumentNotice by backupViewModel.backupDocument.notice.collectAsStateWithLifecycle()
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = CreateBackupDocument(),
-        onResult = backupViewModel::finishBackupDocument
+        onResult = { uri ->
+            appLockSession.documentResultReceived()
+            backupViewModel.finishBackupDocument(uri)
+        }
     )
     LaunchedEffect(backupDocumentRequest) {
         val request = backupDocumentRequest ?: return@LaunchedEffect
         if (backupViewModel.backupDocument.claim(request)) {
             try {
-                exportBackupLauncher.launch(request)
+                appLockSession.launchDocument { exportBackupLauncher.launch(request) }
             } catch (error: Exception) {
                 backupViewModel.backupDocumentFailed(error)
             }
@@ -534,6 +527,7 @@ fun ExamCountdownScreen(
     val importBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
+        appLockSession.documentResultReceived()
         if (uri == null) return@rememberLauncherForActivityResult
         backupImportJob?.cancel()
         pendingBackupImportRaw = null
@@ -566,6 +560,7 @@ fun ExamCountdownScreen(
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
+        appLockSession.documentResultReceived()
         val payload = pendingCsvExport ?: return@rememberLauncherForActivityResult
         pendingCsvExport = null
         if (uri == null) return@rememberLauncherForActivityResult
@@ -577,6 +572,7 @@ fun ExamCountdownScreen(
     val exportPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
+        appLockSession.documentResultReceived()
         val payload = pendingPdfExport ?: return@rememberLauncherForActivityResult
         pendingPdfExport = null
         if (uri == null) return@rememberLauncherForActivityResult
@@ -863,7 +859,7 @@ fun ExamCountdownScreen(
             }
             SettingsAction.BACKUP_IMPORT -> {
                 if (backupImportJob?.isActive != true && !backupRestoreInProgress) {
-                    importBackupLauncher.launch(backupImportMimeTypes())
+                    appLockSession.launchDocument { importBackupLauncher.launch(backupImportMimeTypes()) }
                 }
             }
             SettingsAction.SYNC_STATUS -> Unit // The dedicated switch handles this preference.
@@ -874,6 +870,8 @@ fun ExamCountdownScreen(
         AppLockSettingsDialog(
             isEnabled = appLockEnabled,
             biometricEnabled = appLockBiometricEnabled,
+            graceMillis = appLockGraceMillis,
+            onGraceMillisChange = viewModel::setAppLockGraceMillis,
             canUseBiometric = biometricAvailable && hostActivity != null,
             onDismiss = { showAppLockDialog = false },
             onBiometricEnabledChange = { enabled ->
@@ -1123,22 +1121,22 @@ fun ExamCountdownScreen(
             onDismiss = { showExportDialog = false },
             onExportExamsCsv = {
                 pendingCsvExport = "pruefungen" to buildExamsCsv(exams)
-                exportCsvLauncher.launch("pruefungen-${System.currentTimeMillis()}.csv")
+                appLockSession.launchDocument { exportCsvLauncher.launch("pruefungen-${System.currentTimeMillis()}.csv") }
                 showExportDialog = false
             },
             onExportTimetableCsv = {
                 pendingCsvExport = "stundenplan" to buildTimetableCsv(lessons)
-                exportCsvLauncher.launch("stundenplan-${System.currentTimeMillis()}.csv")
+                appLockSession.launchDocument { exportCsvLauncher.launch("stundenplan-${System.currentTimeMillis()}.csv") }
                 showExportDialog = false
             },
             onExportExamsPdf = {
                 pendingPdfExport = "Prüfungen" to buildExamPdfLines(exams)
-                exportPdfLauncher.launch("pruefungen-${System.currentTimeMillis()}.pdf")
+                appLockSession.launchDocument { exportPdfLauncher.launch("pruefungen-${System.currentTimeMillis()}.pdf") }
                 showExportDialog = false
             },
             onExportTimetablePdf = {
                 pendingPdfExport = "Stundenplan" to buildTimetablePdfLines(lessons)
-                exportPdfLauncher.launch("stundenplan-${System.currentTimeMillis()}.pdf")
+                appLockSession.launchDocument { exportPdfLauncher.launch("stundenplan-${System.currentTimeMillis()}.pdf") }
                 showExportDialog = false
             }
         )
@@ -1184,7 +1182,7 @@ fun ExamCountdownScreen(
         )
     }
 
-    if (appLockInitialized && appLockEnabled && !isAppUnlocked) {
+    if (appLockEnabled && !isAppUnlocked) {
         AppUnlockDialog(
             showBiometricButton = appLockBiometricEnabled && biometricAvailable && hostActivity != null,
             biometricError = biometricUnlockError,
@@ -1476,10 +1474,13 @@ fun ExamCountdownScreen(
 }
 
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppLockSettingsDialog(
     isEnabled: Boolean,
     biometricEnabled: Boolean,
+    graceMillis: Long,
+    onGraceMillisChange: (Long) -> Unit,
     canUseBiometric: Boolean,
     onDismiss: () -> Unit,
     onBiometricEnabledChange: (Boolean) -> Unit,
@@ -1497,7 +1498,7 @@ private fun AppLockSettingsDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(if (isEnabled) "App-Schutz deaktivieren" else "App-Schutz aktivieren")
+            Text(if (isEnabled) "App-Schutz" else "App-Schutz aktivieren")
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1511,6 +1512,17 @@ private fun AppLockSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (isEnabled) {
+                    Text("Sperren nach Verlassen")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0L to "Sofort", 30_000L to "30 Sek.", 60_000L to "1 Min.", 300_000L to "5 Min.")
+                            .forEach { (millis, label) ->
+                                FilterChip(
+                                    selected = graceMillis == millis,
+                                    onClick = { onGraceMillisChange(millis) },
+                                    label = { Text(label) }
+                                )
+                            }
+                    }
                     if (canUseBiometric) {
                         SettingToggleRow(
                             label = "Biometrie zum Entsperren",

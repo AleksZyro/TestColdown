@@ -106,6 +106,7 @@ class ExamRepository internal constructor(
     private val showSetupGuideCardKey = booleanPreferencesKey("show_setup_guide_card")
     private val screenshotProtectionEnabledKey = booleanPreferencesKey("screenshot_protection_enabled")
     private val appLockEnabledKey = booleanPreferencesKey("app_lock_enabled")
+    private val appLockGraceKey = longPreferencesKey("app_lock_grace_ms")
     private val appLockPinHashKey = stringPreferencesKey("app_lock_pin_hash")
     private val appLockPinSaltKey = stringPreferencesKey("app_lock_pin_salt")
     private val appLockBiometricEnabledKey = booleanPreferencesKey("app_lock_biometric_enabled")
@@ -264,6 +265,9 @@ class ExamRepository internal constructor(
         .map { preferences ->
             preferences[appLockEnabledKey] ?: false
         }
+
+    val appLockGraceMillisFlow: Flow<Long> = preferencesFlow
+        .map { it[appLockGraceKey] ?: 0L }
 
     val appLockBiometricEnabledFlow: Flow<Boolean> = preferencesFlow
         .map { preferences ->
@@ -520,6 +524,10 @@ class ExamRepository internal constructor(
                 preferences.remove(appLockBiometricEnabledKey)
             }
         }
+    }
+
+    suspend fun setAppLockGraceMillis(millis: Long) {
+        preferencesDataStore.edit { it[appLockGraceKey] = millis }
     }
 
     suspend fun verifyAppLockPin(pin: String): Boolean {
