@@ -350,7 +350,7 @@ class IcalSyncEngine(
         if (exception is SocketTimeoutException || exception is ConnectException) {
             return true
         }
-        if (exception !is IOException) {
+        if (exception !is IOException || exception is IcalResponseTooLargeException) {
             return false
         }
 
