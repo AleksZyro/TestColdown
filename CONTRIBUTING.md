@@ -2,6 +2,11 @@
 
 Danke für Beiträge zu Prüfungs-Countdown.
 
+## Issues und Releases
+
+- Wähle unter [New issue](https://github.com/Momik-jpg/TestColdown/issues/new/choose) das Formular für Fehler oder Funktionswünsche. Verwende in öffentlichen Berichten fiktive Beispieldaten.
+- Der Workflow `release-apk.yml` erstellt Releases aus einem Tag, der der App-Version entspricht (zum Beispiel `v1.6.15`).
+
 ## Schnellstart
 1. Branch von `main` erstellen (oder Fork verwenden).
 2. Änderungen klein und thematisch fokussiert halten.
