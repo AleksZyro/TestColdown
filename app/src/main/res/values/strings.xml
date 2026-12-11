@@ -1,4 +1,6 @@
 <resources>
+    <string name="reminder_scheduled">Geplante Erinnerung</string>
+    <string name="reminder_after_quiet_hours">Nach stiller Zeit</string>
     <string name="widget_when">TERMIN</string>
     <string name="widget_where">ORT</string>
     <string name="widget_preview_location">Raum 204</string>

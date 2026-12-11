@@ -10,6 +10,7 @@ import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.worker.ExamReminderWorker
+import com.andrin.examcountdown.R
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -82,7 +83,7 @@ object ExamReminderScheduler {
         val data = Data.Builder()
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
-            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Nach stiller Zeit")
+            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, context.getString(R.string.reminder_after_quiet_hours))
             .putBoolean(ExamReminderWorker.KEY_SNOOZE, snooze)
             .build()
         val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
@@ -178,7 +179,7 @@ object ExamReminderScheduler {
         exam.reminderAtEpochMillis?.let { exactAt ->
             raw += ReminderTrigger(
                 triggerAtMillis = exactAt,
-                label = "Geplante Erinnerung"
+                label = context.getString(R.string.reminder_scheduled)
             )
         }
 
