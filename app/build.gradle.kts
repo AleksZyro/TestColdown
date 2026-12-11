@@ -25,7 +25,7 @@ jacoco {
 
 tasks.register<JacocoReport>("debugUnitTestCoverage") {
     dependsOn("testDebugUnitTest")
-    executionData.from(layout.buildDirectory.file("jacoco/testDebugUnitTest.exec"))
+    executionData.from(layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"))
     classDirectories.setFrom(
         layout.buildDirectory.dir("tmp/kotlin-classes/debug").map { directory ->
             directory.asFileTree.matching {
