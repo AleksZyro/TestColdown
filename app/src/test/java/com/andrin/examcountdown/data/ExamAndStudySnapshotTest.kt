@@ -92,7 +92,7 @@ class ExamAndStudySnapshotTest {
         endsAtEpochMillis = start + 1_000L, source = "manual"
     )
 
-    private class RecordingDataStore : DataStore<Preferences> {
+    internal class RecordingDataStore : DataStore<Preferences> {
         override val data = MutableStateFlow(emptyPreferences())
         val writes = mutableListOf<Preferences>()
         var failWrites = false
