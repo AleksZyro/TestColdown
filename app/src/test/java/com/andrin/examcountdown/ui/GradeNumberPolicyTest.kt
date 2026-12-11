@@ -21,6 +21,12 @@ class GradeNumberPolicyTest {
         assertNull(parseGradeScale("10", "1", "6"))
         assertNull(parseGradeScale("1", "10", "11"))
     }
+
+    @Test
+    fun averagingLargeFiniteGradesDoesNotOverflow() {
+        val values = listOf(1.1e308 to 1.0, 1.3e308 to 1.0)
+        assertEquals(1.2e308, weightedGradeAverage(values)!!, 1e293)
+    }
     @Test fun acceptsGermanAndDecimalPointInput() {
         assertEquals(5.25, parseGradeNumber(" 5,25 ")!!, 0.0)
         assertEquals(5.25, parseGradeNumber("5.25")!!, 0.0)

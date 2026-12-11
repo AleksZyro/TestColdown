@@ -66,7 +66,8 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     if (values.isEmpty()) return null
     val scale = values.maxOf { it.second }
     val weight = values.sumOf { it.second / scale }
-    return values.sumOf { it.first * (it.second / scale) } / weight
+    val average = values.sumOf { it.first * ((it.second / scale) / weight) }
+    return average.coerceIn(values.minOf { it.first }, values.maxOf { it.first })
 }
 
 /** Compare the written decimal grades and weights without rounding or dividing. */
