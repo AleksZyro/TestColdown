@@ -111,7 +111,7 @@ internal object IcalHttpClient {
                     throw IOException("HTTP-$code")
                 }
 
-                val charsetName = connection.contentType?.let(charsetParameter::find)
+                val charsetName = connection.getHeaderField("Content-Type")?.let(charsetParameter::find)
                     ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
                 val charset = charsetName?.let {
                     runCatching { Charset.forName(it) }.getOrDefault(Charsets.UTF_8)
