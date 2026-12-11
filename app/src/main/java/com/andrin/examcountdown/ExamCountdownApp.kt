@@ -3,7 +3,6 @@ package com.andrin.examcountdown
 import android.app.Application
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.reminder.ExamNotificationManager
-import com.andrin.examcountdown.reminder.ExamReminderScheduler
 import com.andrin.examcountdown.reminder.TimetableSyncNotificationManager
 import com.andrin.examcountdown.util.SchoolTime
 import com.andrin.examcountdown.worker.IcalSyncScheduler
@@ -20,7 +19,6 @@ class ExamCountdownApp : Application() {
         super.onCreate()
         ExamNotificationManager.ensureChannel(this)
         TimetableSyncNotificationManager.ensureChannel(this)
-        ExamReminderScheduler.syncFromStoredExams(this)
         IcalSyncScheduler.scheduleFromRepository(this)
         appScope.launch {
             val shouldTriggerImmediateSync = runCatching {
