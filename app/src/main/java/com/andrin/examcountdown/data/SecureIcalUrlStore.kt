@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.security.GeneralSecurityException
 
 internal class SecureIcalUrlStore private constructor(
     private val securePreferences: SharedPreferences,
@@ -128,17 +129,28 @@ internal class SecureIcalUrlStore private constructor(
             context: Context,
             fileName: String
         ): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
+            fun create(): SharedPreferences {
+                val masterKey = MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
 
-            return EncryptedSharedPreferences.create(
-                context,
-                fileName,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+                return EncryptedSharedPreferences.create(
+                    context,
+                    fileName,
+                    masterKey,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                )
+            }
+
+            return try {
+                create()
+            } catch (exception: GeneralSecurityException) {
+                // The encrypted file cannot be read with the current Keystore key.
+                // Remove only that unusable encrypted file and initialise an empty store.
+                context.deleteSharedPreferences(fileName)
+                create()
+            }
         }
     }
 }
