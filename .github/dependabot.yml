@@ -7,18 +7,15 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Zurich"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 10
     groups:
-      safe-gradle-updates:
+      androidx-and-compose:
         patterns:
-          - "*"
+          - "androidx.*"
+          - "androidx.compose:*"
         update-types:
           - "patch"
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
+          - "minor"
     commit-message:
       prefix: "deps"
       include: "scope"
@@ -30,7 +27,7 @@ updates:
       day: "monday"
       time: "06:15"
       timezone: "Europe/Zurich"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 5
     groups:
       github-actions:
         patterns:
