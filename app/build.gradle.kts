@@ -31,12 +31,12 @@ if (hasKeystoreProperties) {
 
 android {
     namespace = "com.andrin.examcountdown"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.andrin.examcountdown"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 38
         versionName = "1.6.15"
 
