@@ -2,6 +2,7 @@ import java.io.FileInputStream
 import java.util.Properties
 import org.gradle.api.GradleException
 import org.gradle.api.tasks.Copy
+import org.gradle.testing.jacoco.tasks.JacocoReport
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.maven.MavenModule
@@ -12,9 +13,34 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 plugins {
+    jacoco
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+jacoco {
+    toolVersion = "0.8.8"
+}
+
+tasks.register<JacocoReport>("debugUnitTestCoverage") {
+    dependsOn("testDebugUnitTest")
+    executionData.from(layout.buildDirectory.file("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"))
+    classDirectories.setFrom(
+        layout.buildDirectory.dir("tmp/kotlin-classes/debug").map { directory ->
+            directory.asFileTree.matching {
+                include("com/andrin/examcountdown/**")
+                exclude("**/BuildConfig.class")
+            }
+        }
+    )
+    sourceDirectories.setFrom("src/main/java")
+    reports {
+        html.required.set(true)
+        xml.required.set(true)
+        html.outputLocation.set(layout.buildDirectory.dir("reports/coverage/html"))
+        xml.outputLocation.set(layout.buildDirectory.file("reports/coverage/coverage.xml"))
+    }
 }
 
 val localBuildDir = System.getenv("LOCALAPPDATA")

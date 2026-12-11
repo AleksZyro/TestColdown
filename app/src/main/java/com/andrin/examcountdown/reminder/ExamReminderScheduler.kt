@@ -150,7 +150,7 @@ object ExamReminderScheduler {
 
     private fun quietSnoozeTag(examId: String): String = "exam-reminder-quiet-snooze-tag-$examId"
 
-    private data class ReminderTrigger(
+    internal data class ReminderTrigger(
         val triggerAtMillis: Long,
         val label: String
     )
@@ -169,9 +169,10 @@ object ExamReminderScheduler {
 
     private fun workTag(examId: String): String = "exam-reminder-tag-$examId"
 
-    private fun resolveTriggerTimes(
+    internal fun resolveTriggerTimes(
         exam: Exam,
-        quietHours: QuietHoursConfig
+        quietHours: QuietHoursConfig,
+        nowMillis: Long = System.currentTimeMillis()
     ): List<ReminderTrigger> {
         val raw = mutableListOf<ReminderTrigger>()
 
@@ -204,7 +205,7 @@ object ExamReminderScheduler {
                 ) ?: return@mapNotNull null
                 trigger.copy(triggerAtMillis = adjusted)
             }
-            .filter { it.triggerAtMillis > System.currentTimeMillis() }
+            .filter { it.triggerAtMillis > nowMillis }
             .distinctBy { it.triggerAtMillis }
             .sortedBy { it.triggerAtMillis }
     }

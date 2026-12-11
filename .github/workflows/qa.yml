@@ -30,7 +30,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: QA checks (compile, tests, lint, debug build)
-        run: ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon
+        run: ./gradlew :app:compileDebugKotlin :app:debugUnitTestCoverage :app:lintDebug :app:assembleDebug --no-daemon
         env:
           STUDY_UI_ARTIFACTS: ${{ github.workspace }}/artifacts/study-ui
 
