@@ -1,5 +1,6 @@
 package com.andrin.examcountdown.ui
 
+import android.content.Context
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.BorderStroke
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -48,9 +50,11 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import java.math.BigDecimal
 
 private data class GradeRow(
     val id: Int,
@@ -69,6 +73,18 @@ private val GradeRowsSaver = listSaver<SnapshotStateList<GradeRow>, String>(
 fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     val isDark = isAppDarkTheme()
     val fieldColors = appTextFieldColors()
+    val context = LocalContext.current
+    val settings = remember(context) { context.getSharedPreferences("grade_calculator", Context.MODE_PRIVATE) }
+    var scale by remember(settings) {
+        mutableStateOf(
+            parseGradeScale(
+                settings.getString("minimum", "").orEmpty(),
+                settings.getString("maximum", "").orEmpty(),
+                settings.getString("passing", "").orEmpty()
+            ) ?: GradeScale.Default
+        )
+    }
+    var showScaleSettings by rememberSaveable { mutableStateOf(false) }
     var showCategories by rememberSaveable { mutableStateOf(false) }
     val rows = rememberSaveable(saver = GradeRowsSaver) {
         mutableStateListOf(
@@ -77,7 +93,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         )
     }
     var nextId by rememberSaveable { mutableIntStateOf(3) }
-    var targetAverageText by rememberSaveable { mutableStateOf("4.0") }
+    var targetAverageText by rememberSaveable(scale) { mutableStateOf(formatScaleGrade(scale.passing)) }
     var nextWeightText by rememberSaveable { mutableStateOf("1") }
     var achievedPointsText by rememberSaveable { mutableStateOf("") }
     var maxPointsText by rememberSaveable { mutableStateOf("100") }
@@ -86,7 +102,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     var targetGradeByPointsText by rememberSaveable { mutableStateOf("4.0") }
 
     val exactInputs = rows.map { row ->
-        val grade = parseSchoolGradeDecimal(row.grade)
+        val grade = parseSchoolGradeDecimal(row.grade, scale)
         val weight = parseGradeWeightDecimal(row.weight)
         if (grade == null || weight == null) null
         else Triple(grade, weight, row.category.trim().ifBlank { "Allgemein" })
@@ -97,20 +113,20 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         Triple(grade.toDouble(), weight.toDouble(), category)
     }
     val weightedRows = parsedRows.map { it.first to it.second }
+    val exactWeightedRows = exactRows.map { it.first to it.second }
     val average = if (invalidRows) null else weightedGradeAverage(weightedRows)
     val meetsAverageThreshold = average != null &&
-        weightedGradeMeetsThreshold(exactRows.map { it.first to it.second }, 4.toBigDecimal())
+        weightedGradeMeetsThreshold(exactWeightedRows, scale.passing)
     val categoryAverages = gradeCategoryAverages(parsedRows)
 
-    val targetAverage = parseSchoolGrade(targetAverageText)
-    val nextWeight = parsePositiveGradeNumber(nextWeightText)
+    val targetAverage = parseSchoolGradeDecimal(targetAverageText, scale)
+    val nextWeight = parseGradeWeightDecimal(nextWeightText)
     val requiredNextGrade = if (
         targetAverage != null &&
         nextWeight != null &&
-        nextWeight > 0.0 &&
         average != null
     ) {
-        minimumNextGrade(weightedRows, targetAverage, nextWeight)
+        minimumNextGrade(exactWeightedRows, targetAverage, nextWeight, maxOf(2, scale.maximum.stripTrailingZeros().scale()))
     } else {
         null
     }
@@ -152,6 +168,18 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
         null
     }
 
+    if (showScaleSettings) {
+        GradeScaleDialog(scale, onDismiss = { showScaleSettings = false }) { updated ->
+            settings.edit()
+                .putString("minimum", updated.minimum.toPlainString())
+                .putString("maximum", updated.maximum.toPlainString())
+                .putString("passing", updated.passing.toPlainString())
+                .apply()
+            scale = updated
+            showScaleSettings = false
+        }
+    }
+
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState()),
@@ -170,14 +198,17 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Schweizer Skala 1–6. Gewicht 2 zählt doppelt.",
+                    text = "${scaleRangeHint(scale)}. Gewicht 2 zählt doppelt.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                TextButton(onClick = { showScaleSettings = true }) { Text("Notenskala einstellen") }
+
                 rows.forEachIndexed { index, row ->
                     GradeRowEditor(
                         row = row,
+                        scale = scale,
                         canDelete = rows.size > 1,
                         showCategoryEditor = showCategories,
                         fieldColors = fieldColors,
@@ -216,7 +247,7 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     }
                 }
 
-                ResultPill(average = average, invalidRows = invalidRows, meetsThreshold = meetsAverageThreshold)
+                ResultPill(average, invalidRows, meetsAverageThreshold, scale.passing)
 
                 if (!invalidRows && categoryAverages.isNotEmpty()) {
                     Text(
@@ -268,8 +299,8 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             label = { Text("Zielschnitt") },
                             isError = targetAverageText.isNotBlank() && targetAverage == null,
-                            errorMessage = "Gib einen Zielschnitt von 1 bis 6 ein.",
-                            supportingText = if (targetAverageText.isNotBlank() && targetAverage == null) { { Text("Note von 1 bis 6") } } else null,
+                            errorMessage = scaleRangeHint(scale),
+                            supportingText = if (targetAverageText.isNotBlank() && targetAverage == null) { { Text(scaleRangeHint(scale)) } } else null,
                             placeholder = { Text("z. B. 4.5") },
                             colors = fieldColors
                         )
@@ -295,18 +326,18 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                     title = "Nächste Note",
                     value = when {
                         requiredNextGrade == null -> "–"
-                        requiredNextGrade > 6.toBigDecimal() -> "Nicht erreichbar"
-                        else -> formatMinimum(requiredNextGrade.max(1.toBigDecimal()))
+                        requiredNextGrade > scale.maximum -> "Nicht erreichbar"
+                        else -> formatMinimum(requiredNextGrade.max(scale.minimum))
                     },
                     detail = when {
                         invalidRows -> "Korrigiere zuerst die markierten Notenzeilen."
                         targetAverage == null || nextWeight == null -> "Gib einen gültigen Zielschnitt und ein Gewicht ein."
                         average == null || requiredNextGrade == null -> "Trage zuerst mindestens eine Note ein."
-                        requiredNextGrade > 6.toBigDecimal() -> "Mit einer einzigen weiteren Note nicht erreichbar: Auch eine 6 reicht nicht."
-                        requiredNextGrade <= 1.toBigDecimal() -> "Ziel bereits abgesichert, selbst mit einer 1 in der nächsten Prüfung."
+                        requiredNextGrade > scale.maximum -> "Auch die Höchstnote reicht in der nächsten Prüfung nicht."
+                        requiredNextGrade <= scale.minimum -> "Ziel bereits mit der tiefsten Note abgesichert."
                         else -> "Benötigte Note, bei Bedarf auf zwei Nachkommastellen aufgerundet."
                     },
-                    warning = requiredNextGrade != null && requiredNextGrade > 6.toBigDecimal()
+                    warning = requiredNextGrade != null && requiredNextGrade > scale.maximum
                 )
             }
         }
@@ -457,6 +488,7 @@ private fun CalculatorCard(
 @Composable
 private fun GradeRowEditor(
     row: GradeRow,
+    scale: GradeScale,
     canDelete: Boolean,
     showCategoryEditor: Boolean,
     fieldColors: androidx.compose.material3.TextFieldColors,
@@ -465,14 +497,14 @@ private fun GradeRowEditor(
     onCategoryChange: (String) -> Unit,
     onDelete: () -> Unit
 ) {
-    val badGrade = row.grade.isNotBlank() && parseSchoolGrade(row.grade) == null
+    val badGrade = row.grade.isNotBlank() && parseSchoolGradeDecimal(row.grade, scale) == null
     val badWeight = (row.weight.isNotBlank() || row.grade.isNotBlank()) && parsePositiveGradeNumber(row.weight) == null
     val gradeField: @Composable (Modifier) -> Unit = { fieldModifier ->
         AppTextField(
             value = row.grade, onValueChange = onGradeChange, modifier = fieldModifier,
             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            isError = badGrade, errorMessage = "Gib eine Note von 1 bis 6 ein.",
-            supportingText = if (badGrade) { { Text("Note von 1 bis 6") } } else null,
+            isError = badGrade, errorMessage = scaleRangeHint(scale),
+            supportingText = if (badGrade) { { Text(scaleRangeHint(scale)) } } else null,
             label = { Text("Note") }, placeholder = { Text("z. B. 5.25") }, colors = fieldColors
         )
     }
@@ -530,9 +562,10 @@ private fun GradeRowEditor(
 }
 
 @Composable
-private fun ResultPill(average: Double?, invalidRows: Boolean, meetsThreshold: Boolean) {
+private fun ResultPill(average: Double?, invalidRows: Boolean, meetsThreshold: Boolean, passing: BigDecimal) {
     val scheme = MaterialTheme.colorScheme
     val averageText = average?.let(::formatNumber) ?: "–"
+    val passingText = formatScaleGrade(passing)
     val background = when {
         invalidRows -> scheme.errorContainer
         average == null -> scheme.surfaceVariant
@@ -554,9 +587,10 @@ private fun ResultPill(average: Double?, invalidRows: Boolean, meetsThreshold: B
             Text(when {
                 invalidRows -> "Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen."
                 average == null -> "Füge eine gültige Note und ein Gewicht hinzu."
-                meetsThreshold -> "Schnitt mindestens 4,0"
-                averageText == "4,00" -> "Gerundet 4,00 · ungerundet unter 4,0"
-                else -> "Schnitt unter 4,0"
+                meetsThreshold -> "Schnitt mindestens $passingText"
+                averageText.toBigDecimalOrNull()?.compareTo(passing) == 0 ->
+                    "Gerundet $averageText · ungerundet unter $passingText"
+                else -> "Schnitt unter $passingText"
             }, style = MaterialTheme.typography.bodySmall, color = foreground)
         }
     }
@@ -576,4 +610,38 @@ private fun CalculatorResult(title: String, value: String, detail: String, warni
     }
 }
 
-private fun formatNumber(value: Double): String = String.format(Locale.GERMANY, "%.2f", value)
+@Composable
+private fun GradeScaleDialog(scale: GradeScale, onDismiss: () -> Unit, onSave: (GradeScale) -> Unit) {
+    var minimum by rememberSaveable { mutableStateOf(formatScaleGrade(scale.minimum)) }
+    var maximum by rememberSaveable { mutableStateOf(formatScaleGrade(scale.maximum)) }
+    var passing by rememberSaveable { mutableStateOf(formatScaleGrade(scale.passing)) }
+    val updated = parseGradeScale(minimum, maximum, passing)
+    val decimalKeyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Notenskala") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppTextField(minimum, { minimum = it }, label = { Text("Tiefste Note") }, singleLine = true, keyboardOptions = decimalKeyboard)
+                AppTextField(maximum, { maximum = it }, label = { Text("Höchste Note") }, singleLine = true, keyboardOptions = decimalKeyboard)
+                AppTextField(passing, { passing = it }, label = { Text("Genügend ab") }, singleLine = true, keyboardOptions = decimalKeyboard)
+                if (updated == null) {
+                    Text("Die tiefste Note muss kleiner als die höchste sein. Die Genügend-Grenze muss innerhalb der Skala liegen.")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { updated?.let(onSave) }, enabled = updated != null) { Text("Speichern") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+
+private fun scaleRangeHint(scale: GradeScale): String =
+    "Noten von ${scale.minimum.stripTrailingZeros().toPlainString()} bis ${scale.maximum.stripTrailingZeros().toPlainString()}"
+
+private fun formatScaleGrade(value: BigDecimal): String {
+    val simplified = value.stripTrailingZeros()
+    return simplified.setScale(maxOf(1, simplified.scale())).toPlainString()
+}
+
+private fun formatNumber(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
