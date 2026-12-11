@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -43,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.runtime.setValue
@@ -51,7 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
+@Serializable
 private data class GradeRow(
     val id: Int,
     val grade: String,
@@ -69,12 +75,27 @@ private val GradeRowsSaver = listSaver<SnapshotStateList<GradeRow>, String>(
 fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     val isDark = isAppDarkTheme()
     val fieldColors = appTextFieldColors()
+    val gradeStorage = LocalContext.current.getSharedPreferences("grade_calculator", Context.MODE_PRIVATE)
     var showCategories by rememberSaveable { mutableStateOf(false) }
     val rows = rememberSaveable(saver = GradeRowsSaver) {
         mutableStateListOf(
             GradeRow(id = 1, grade = "", weight = "1", category = "Prüfungen"),
             GradeRow(id = 2, grade = "", weight = "1", category = "Tests")
         )
+    }
+    LaunchedEffect(gradeStorage) {
+        val saved = gradeStorage.getString("rows", null) ?: return@LaunchedEffect
+        runCatching {
+            Json.decodeFromString<List<GradeRow>>(saved)
+        }.getOrNull()?.let { restored ->
+            rows.clear()
+            rows.addAll(restored)
+        }
+    }
+    LaunchedEffect(rows) {
+        snapshotFlow { rows.toList() }.collect { current ->
+            gradeStorage.edit().putString("rows", Json.encodeToString(current)).apply()
+        }
     }
     var nextId by rememberSaveable { mutableIntStateOf(3) }
     var targetAverageText by rememberSaveable { mutableStateOf("4.0") }
