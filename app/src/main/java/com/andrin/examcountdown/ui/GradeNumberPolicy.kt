@@ -30,10 +30,27 @@ private fun normalizedGradeNumber(raw: String): String? {
 internal fun parseGradeNumber(raw: String): Double? =
     normalizedGradeNumber(raw)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
-internal fun parseSchoolGradeDecimal(raw: String): BigDecimal? =
-    normalizedGradeNumber(raw)?.toBigDecimalOrNull()?.takeIf { it in BigDecimal.ONE..6.toBigDecimal() }
+internal data class GradeScale(val minimum: BigDecimal, val maximum: BigDecimal, val passing: BigDecimal) {
+    companion object {
+        val Default = GradeScale(BigDecimal.ONE, 6.toBigDecimal(), 4.toBigDecimal())
+    }
+}
 
-internal fun parseSchoolGrade(raw: String): Double? = parseSchoolGradeDecimal(raw)?.toDouble()
+internal fun parseGradeScale(minimum: String, maximum: String, passing: String): GradeScale? {
+    val lower = normalizedGradeNumber(minimum)?.toBigDecimalOrNull() ?: return null
+    val upper = normalizedGradeNumber(maximum)?.toBigDecimalOrNull() ?: return null
+    val threshold = normalizedGradeNumber(passing)?.toBigDecimalOrNull() ?: return null
+    if (!lower.toDouble().isFinite() || !upper.toDouble().isFinite() ||
+        lower >= upper || !(upper.toDouble() - lower.toDouble()).isFinite() || threshold !in lower..upper
+    ) return null
+    return GradeScale(lower, upper, threshold)
+}
+
+internal fun parseSchoolGradeDecimal(raw: String, scale: GradeScale = GradeScale.Default): BigDecimal? =
+    normalizedGradeNumber(raw)?.toBigDecimalOrNull()?.takeIf { it in scale.minimum..scale.maximum }
+
+internal fun parseSchoolGrade(raw: String, scale: GradeScale = GradeScale.Default): Double? =
+    parseSchoolGradeDecimal(raw, scale)?.toDouble()
 
 internal fun parseGradeWeightDecimal(raw: String): BigDecimal? =
     normalizedGradeNumber(raw)?.toBigDecimalOrNull()?.takeIf {
@@ -49,7 +66,8 @@ internal fun weightedGradeAverage(values: List<Pair<Double, Double>>): Double? {
     if (values.isEmpty()) return null
     val scale = values.maxOf { it.second }
     val weight = values.sumOf { it.second / scale }
-    return values.sumOf { it.first * (it.second / scale) } / weight
+    val average = values.sumOf { it.first * ((it.second / scale) / weight) }
+    return average.coerceIn(values.minOf { it.first }, values.maxOf { it.first })
 }
 
 /** Compare the written decimal grades and weights without rounding or dividing. */
@@ -77,13 +95,22 @@ internal fun minimumNextGrade(
     grades: List<Pair<Double, Double>>,
     targetAverage: Double,
     nextWeight: Double
+): BigDecimal = minimumNextGrade(
+    grades.map { (grade, weight) -> grade.toBigDecimal() to weight.toBigDecimal() },
+    targetAverage.toBigDecimal(),
+    nextWeight.toBigDecimal()
+)
+
+internal fun minimumNextGrade(
+    grades: List<Pair<BigDecimal, BigDecimal>>,
+    target: BigDecimal,
+    weight: BigDecimal,
+    decimalPlaces: Int = 2
 ): BigDecimal {
-    val target = BigDecimal.valueOf(targetAverage)
-    val weight = BigDecimal.valueOf(nextWeight)
     val amount = grades.fold(target.multiply(weight)) { sum, (grade, existingWeight) ->
-        sum.add(target.subtract(BigDecimal.valueOf(grade)).multiply(BigDecimal.valueOf(existingWeight)))
+        sum.add(target.subtract(grade).multiply(existingWeight))
     }
-    return amount.divide(weight, 2, RoundingMode.CEILING)
+    return amount.divide(weight, decimalPlaces, RoundingMode.CEILING)
 }
 
 internal fun minimumPointsForGrade(
@@ -102,4 +129,4 @@ internal fun minimumPointsForGrade(
 }
 
 internal fun formatMinimum(value: BigDecimal): String =
-    value.setScale(maxOf(2, value.stripTrailingZeros().scale())).toPlainString().replace('.', ',')
+    value.setScale(maxOf(2, value.stripTrailingZeros().scale())).toPlainString()

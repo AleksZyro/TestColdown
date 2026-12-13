@@ -7,6 +7,26 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class GradeNumberPolicyTest {
+    @Test
+    fun customScalesAcceptTheirEndpointsAndUseTheirOwnPassingGrade() {
+        val points = checkNotNull(parseGradeScale("0", "15", "7,5"))
+        assertEquals(0.0, parseSchoolGrade("0", points)!!, 0.0)
+        assertEquals(15.0, parseSchoolGrade("15", points)!!, 0.0)
+        assertNull(parseSchoolGrade("15.0001", points))
+        assertNull(parseSchoolGrade("-0.01", points))
+        assertEquals(true, weightedGradeMeetsThreshold(listOf(0.toBigDecimal() to 1.toBigDecimal(), 15.toBigDecimal() to 1.toBigDecimal()), points.passing))
+
+        val ten = checkNotNull(parseGradeScale("1", "10", "6"))
+        assertEquals(8.25, parseSchoolGrade("8,25", ten)!!, 0.0)
+        assertNull(parseGradeScale("10", "1", "6"))
+        assertNull(parseGradeScale("1", "10", "11"))
+    }
+
+    @Test
+    fun averagingLargeFiniteGradesDoesNotOverflow() {
+        val values = listOf(1.1e308 to 1.0, 1.3e308 to 1.0)
+        assertEquals(1.2e308, weightedGradeAverage(values)!!, 1e293)
+    }
     @Test fun acceptsGermanAndDecimalPointInput() {
         assertEquals(5.25, parseGradeNumber(" 5,25 ")!!, 0.0)
         assertEquals(5.25, parseGradeNumber("5.25")!!, 0.0)
@@ -105,17 +125,17 @@ class GradeNumberPolicyTest {
     @Test fun nextGradeNeverRoundsTheMinimumDown() {
         // An exact 4.004 minimum would have been displayed as 4.00.
         val result = minimumNextGrade(listOf(4.496 to 1.0), 4.25, 1.0)
-        assertEquals("4,01", formatMinimum(result))
+        assertEquals("4.01", formatMinimum(result))
     }
 
     @Test fun exactGradeAndLargeWeightsAreHandledAsDecimals() {
-        assertEquals("6,00", formatMinimum(minimumNextGrade(listOf(2.0 to 0.3), 4.0, 0.3)))
-        assertEquals("4,00", formatMinimum(minimumNextGrade(listOf(4.0 to 1e308), 4.0, 1e-308)))
+        assertEquals("6.00", formatMinimum(minimumNextGrade(listOf(2.0 to 0.3), 4.0, 0.3)))
+        assertEquals("4.00", formatMinimum(minimumNextGrade(listOf(4.0 to 1e308), 4.0, 1e-308)))
     }
 
     @Test fun targetPointsOnlyRoundUpAndNeverExceedMaximum() {
-        assertEquals("66,67", formatMinimum(minimumPointsForGrade(4.3332, 1.0, 6.0, 100.0)))
-        assertEquals("37,50", formatMinimum(minimumPointsForGrade(4.0, 1.0, 5.0, 50.0)))
-        assertEquals("12,345", formatMinimum(minimumPointsForGrade(6.0, 1.0, 6.0, 12.345)))
+        assertEquals("66.67", formatMinimum(minimumPointsForGrade(4.3332, 1.0, 6.0, 100.0)))
+        assertEquals("37.50", formatMinimum(minimumPointsForGrade(4.0, 1.0, 5.0, 50.0)))
+        assertEquals("12.345", formatMinimum(minimumPointsForGrade(6.0, 1.0, 6.0, 12.345)))
     }
 }

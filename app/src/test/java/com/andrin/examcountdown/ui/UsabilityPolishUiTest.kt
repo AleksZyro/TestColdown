@@ -225,16 +225,16 @@ class UsabilityPolishUiTest {
     @Test fun invalidGradeNeverSilentlyDisappearsFromTheAverage() {
         show { GradeCalculatorScreen(Modifier.padding(16.dp)) }
         compose.onAllNodesWithText("Note").onFirst().performScrollTo().performTextReplacement("5")
-        compose.onNodeWithText("5,00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5.00").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("Note").onLast().performScrollTo().performTextReplacement("8")
         compose.onAllNodesWithText("Note").onLast().assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Gib eine Note von 1 bis 6 ein.")
+            SemanticsMatcher.expectValue(SemanticsProperties.Error, "Noten von 1 bis 6")
         )
         compose.onNodeWithText("Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen.")
             .performScrollTo().assertIsDisplayed()
         screenshot("calculator-invalid-grade-large-text")
         compose.onAllNodesWithText("Note").onLast().performScrollTo().performTextReplacement("3")
-        compose.onAllNodesWithText("4,00").onFirst().performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("4.00").onFirst().performScrollTo().assertIsDisplayed()
     }
 
     @Test fun missingWeightRequiresCorrectionWhenItsGradeIsFilled() {
@@ -246,7 +246,7 @@ class UsabilityPolishUiTest {
         compose.onNodeWithText("Korrigiere die markierten Notenzeilen, damit alle Noten in den Schnitt einfliessen.")
             .performScrollTo().assertIsDisplayed()
         weight.performScrollTo().performTextReplacement("1")
-        compose.onNodeWithText("5,00").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5.00").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun negativeAndExcessPointsCannotProduceAnOutOfScaleGrade() {
@@ -259,7 +259,7 @@ class UsabilityPolishUiTest {
         points.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         points.performTextReplacement("60")
         points.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
-        compose.onNodeWithText("60,00 % der maximalen Punkte · lineare Skala").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("60.00 % der maximalen Punkte · lineare Skala").performScrollTo().assertIsDisplayed()
         screenshot("calculator-points-result-large-text")
     }
 
@@ -267,15 +267,15 @@ class UsabilityPolishUiTest {
         show { GradeCalculatorScreen(Modifier.padding(16.dp)) }
         compose.onAllNodesWithText("Note").onFirst().performScrollTo().performTextReplacement("4,496")
         compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("4,25")
-        compose.onNodeWithText("4,01").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("4.01").performScrollTo().assertIsDisplayed()
 
         compose.onNode(hasSetTextAction() and hasText("Zielnote"))
             .performScrollTo().performTextReplacement("4,3332")
-        compose.onNodeWithText("Benötigte Punkte für Zielnote: 66,67 / 100,00")
+        compose.onNodeWithText("Benötigte Punkte für Zielnote: 66.67 / 100.00")
             .performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Maximum").performScrollTo().performTextReplacement("1’000")
-        compose.onNodeWithText("Benötigte Punkte für Zielnote: 666,64 / 1000,00")
+        compose.onNodeWithText("Benötigte Punkte für Zielnote: 666.64 / 1000.00")
             .performScrollTo().assertIsDisplayed()
     }
 
@@ -283,12 +283,12 @@ class UsabilityPolishUiTest {
         show { GradeCalculatorScreen(Modifier.padding(16.dp)) }
         compose.onAllNodesWithText("Note").onFirst().performTextReplacement("2")
         compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("6")
-        compose.onNodeWithText("Mit einer einzigen weiteren Note nicht erreichbar: Auch eine 6 reicht nicht.")
+        compose.onNodeWithText("Auch die Höchstnote reicht in der nächsten Prüfung nicht.")
             .performScrollTo().assertIsDisplayed()
         screenshot("calculator-impossible-target-large-text")
         compose.onAllNodesWithText("Note").onFirst().performScrollTo().performTextReplacement("6")
         compose.onNodeWithText("Zielschnitt").performScrollTo().performTextReplacement("2")
-        compose.onNodeWithText("Ziel bereits abgesichert, selbst mit einer 1 in der nächsten Prüfung.")
+        compose.onNodeWithText("Ziel bereits mit der tiefsten Note abgesichert.")
             .performScrollTo().assertIsDisplayed()
     }
 }
