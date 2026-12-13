@@ -34,7 +34,7 @@ object TimetableSyncNotificationManager {
         manager.createNotificationChannel(channel)
     }
 
-    fun showChangedLessons(
+    suspend fun showChangedLessons(
         context: Context,
         changedCount: Int,
         movedCount: Int,
@@ -71,17 +71,22 @@ object TimetableSyncNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification_exam)
-            .setContentTitle("Stundenplan aktualisiert")
-            .setContentText(details)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(details))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
+        ExamNotificationManager.withAppLockPrivacy(context) { hideDetails ->
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_exam)
+                .setContentTitle("Stundenplan aktualisiert")
+                .setContentText(if (hideDetails) "Öffne die App für Details." else details)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+            if (hideDetails) {
+                notification.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            } else {
+                notification.setStyle(NotificationCompat.BigTextStyle().bigText(details))
+            }
 
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, notification)
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.notify(NOTIFICATION_ID, notification.build())
+        }
     }
 }

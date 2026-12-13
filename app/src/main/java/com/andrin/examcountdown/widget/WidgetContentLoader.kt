@@ -4,6 +4,7 @@ import android.content.Context
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.util.SchoolTime
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.util.Locale
 
@@ -35,6 +36,7 @@ object WidgetContentLoader {
         val config = WidgetPreferences.readConfig(context, appWidgetId)
         val items = runBlocking {
             val repository = ExamRepository(context.applicationContext)
+            if (repository.appLockEnabledFlow.first()) return@runBlocking emptyList()
             val exams = repository.readSnapshot()
                 .map { exam ->
                     WidgetTimelineItem(

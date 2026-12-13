@@ -7,7 +7,7 @@ import org.junit.Test
 
 class ExamReminderSchedulerTest {
     @Test
-    fun remindersUseLeadTimeLabelsAndKeepOnlyDistinctFutureInstants() {
+    fun remindersKeepTheLeadTimeAndOnlyDistinctFutureInstants() {
         val start = 3_000 * 60_000L
         val exam = Exam(
             title = "Mathematik",
@@ -20,11 +20,11 @@ class ExamReminderSchedulerTest {
         )
         assertEquals(
             listOf(
-                start - 1_560 * 60_000L to "1 Tag 2 Std vorher",
-                start - 60 * 60_000L to "1 Std vorher",
-                start - 15 * 60_000L to "Geplante Erinnerung"
+                start - 1_560 * 60_000L to 1_560L,
+                start - 60 * 60_000L to 60L,
+                start - 15 * 60_000L to null
             ),
-            reminders.map { it.triggerAtMillis to it.label }
+            reminders.map { it.triggerAtMillis to it.leadMinutes }
         )
     }
 }

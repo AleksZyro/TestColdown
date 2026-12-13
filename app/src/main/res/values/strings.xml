@@ -1,4 +1,17 @@
 <resources>
+    <string name="reminder_scheduled">Geplante Erinnerung</string>
+    <string name="reminder_after_quiet_hours">Nach stiller Zeit</string>
+    <string name="reminder_lead_hours">%1$d Std</string>
+    <string name="reminder_lead_minutes">%1$d Min</string>
+    <string name="reminder_lead_time">%1$s vorher</string>
+    <plurals name="reminder_lead_days">
+        <item quantity="one">%1$d Tag</item>
+        <item quantity="other">%1$d Tage</item>
+    </plurals>
+    <plurals name="reminder_snooze_minutes">
+        <item quantity="one">Erneut in %1$d Minute</item>
+        <item quantity="other">Erneut in %1$d Minuten</item>
+    </plurals>
     <string name="widget_when">TERMIN</string>
     <string name="widget_where">ORT</string>
     <string name="widget_preview_location">Raum 204</string>
