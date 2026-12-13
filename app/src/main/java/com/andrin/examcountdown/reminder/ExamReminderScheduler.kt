@@ -46,7 +46,7 @@ object ExamReminderScheduler {
         exam: Exam,
         quietHours: QuietHoursConfig
     ) {
-        val triggers = resolveTriggerTimes(appContext, exam, quietHours)
+        val triggers = resolveTriggerTimes(exam, quietHours)
         val workManager = WorkManager.getInstance(appContext)
         workManager.cancelAllWorkByTag(workTag(exam.id)).await()
         if (triggers.isEmpty()) return
@@ -217,7 +217,6 @@ object ExamReminderScheduler {
     private fun workTag(examId: String): String = "exam-reminder-tag-$examId"
 
     internal fun resolveTriggerTimes(
-        context: Context,
         exam: Exam,
         quietHours: QuietHoursConfig,
         nowMillis: Long = System.currentTimeMillis(),
