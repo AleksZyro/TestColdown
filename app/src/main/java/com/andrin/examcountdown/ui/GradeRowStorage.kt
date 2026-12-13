@@ -29,5 +29,7 @@ internal class GradeRowStorage(private val preferences: SharedPreferences) {
 
 internal fun nextGradeRowId(rows: List<GradeRow>): Int {
     val inUse = rows.mapTo(HashSet()) { it.id }
-    return generateSequence(1) { it + 1 }.first { it !in inUse }
+    var candidate = (rows.maxOfOrNull { it.id } ?: 0) + 1
+    while (candidate in inUse) candidate++
+    return candidate
 }
