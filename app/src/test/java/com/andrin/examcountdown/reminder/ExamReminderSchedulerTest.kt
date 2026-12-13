@@ -2,6 +2,8 @@ package com.andrin.examcountdown.reminder
 
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -16,7 +18,10 @@ class ExamReminderSchedulerTest {
             reminderLeadTimesMinutes = listOf(15, 60, 1_560, 2_880, 60)
         )
         val reminders = ExamReminderScheduler.resolveTriggerTimes(
-            exam, QuietHoursConfig(), nowMillis = start - 2_880 * 60_000L
+            ApplicationProvider.getApplicationContext<Context>(),
+            exam,
+            QuietHoursConfig(),
+            nowMillis = start - 2_880 * 60_000L
         )
         assertEquals(
             listOf(
