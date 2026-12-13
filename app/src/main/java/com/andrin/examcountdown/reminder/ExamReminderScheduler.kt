@@ -26,12 +26,9 @@ object ExamReminderScheduler {
         val appContext = context.applicationContext
         val quietHours = quietHoursOverride ?: ExamRepository(appContext).readQuietHoursConfig()
         val triggers = resolveTriggerTimes(exam, quietHours)
-        if (triggers.isEmpty()) {
-            cancelExamReminder(context, exam.id)
-            return
-        }
-
-        cancelExamReminder(context, exam.id)
+        val workManager = WorkManager.getInstance(appContext)
+        workManager.cancelAllWorkByTag(workTag(exam.id)).await()
+        if (triggers.isEmpty()) return
 
         val now = System.currentTimeMillis()
         triggers.forEach { trigger ->
@@ -50,11 +47,11 @@ object ExamReminderScheduler {
                 .addTag(workTag(exam.id))
                 .build()
 
-            WorkManager.getInstance(appContext).enqueueUniqueWork(
+            workManager.enqueueUniqueWork(
                 deliverySlotName(exam.id, exam.startsAtEpochMillis, trigger.triggerAtMillis, snooze = false),
                 ExistingWorkPolicy.REPLACE,
                 request
-            )
+            ).await()
         }
     }
 
@@ -102,16 +99,16 @@ object ExamReminderScheduler {
 
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            val repository = ExamRepository(context.applicationContext)
-            val quietHours = repository.readQuietHoursConfig()
-            val exams = repository.readSnapshot()
-            exams.forEach { exam ->
-                scheduleExamReminder(
-                    context = context,
-                    exam = exam,
-                    quietHoursOverride = quietHours
-                )
-            }
+            replanStoredExams(context.applicationContext)
+        }
+    }
+
+    internal suspend fun replanStoredExams(context: Context) {
+        val appContext = context.applicationContext
+        val repository = ExamRepository(appContext)
+        val quietHours = repository.readQuietHoursConfig()
+        repository.readSnapshot().forEach { exam ->
+            scheduleExamReminder(appContext, exam, quietHours)
         }
     }
 
@@ -172,7 +169,8 @@ object ExamReminderScheduler {
     internal fun resolveTriggerTimes(
         exam: Exam,
         quietHours: QuietHoursConfig,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
     ): List<ReminderTrigger> {
         val raw = mutableListOf<ReminderTrigger>()
 
@@ -201,7 +199,7 @@ object ExamReminderScheduler {
                     enabled = quietHours.enabled,
                     startMinutesOfDay = quietHours.startMinutesOfDay,
                     endMinutesOfDay = quietHours.endMinutesOfDay,
-                    zone = ZoneId.systemDefault()
+                    zone = zone
                 ) ?: return@mapNotNull null
                 trigger.copy(triggerAtMillis = adjusted)
             }
