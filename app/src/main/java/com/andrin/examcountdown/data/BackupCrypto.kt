@@ -20,7 +20,8 @@ object BackupCrypto {
     private const val MIN_PASSWORD_LENGTH = 10
 
     fun isEncryptedPayload(raw: String): Boolean {
-        return raw.trim().startsWith(ENCRYPTED_PREFIX)
+        val normalized = raw.trim()
+        return normalized.startsWith(ENCRYPTED_PREFIX) || normalized.startsWith(LEGACY_PREFIX)
     }
 
     fun encrypt(plainText: String, password: String): String {
@@ -48,10 +49,10 @@ object BackupCrypto {
     fun decrypt(payload: String, password: String): String {
         val normalizedPayload = payload.trim()
         require(isEncryptedPayload(normalizedPayload)) { "Backup ist nicht verschlüsselt." }
-        val normalizedPassword = password
-        require(normalizedPassword.isNotEmpty()) { "Passwort erforderlich." }
 
         val legacy = normalizedPayload.startsWith(LEGACY_PREFIX)
+        val normalizedPassword = if (legacy) password.trim() else password
+        require(normalizedPassword.isNotEmpty()) { "Passwort erforderlich." }
         val prefix = if (legacy) LEGACY_PREFIX else ENCRYPTED_PREFIX
         val rawContent = normalizedPayload.removePrefix(prefix)
         val parts = rawContent.split('.')
