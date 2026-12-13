@@ -26,7 +26,7 @@ object ExamReminderScheduler {
     ) {
         val appContext = context.applicationContext
         val quietHours = quietHoursOverride ?: ExamRepository(appContext).readQuietHoursConfig()
-        val triggers = resolveTriggerTimes(exam, quietHours)
+        val triggers = resolveTriggerTimes(appContext, exam, quietHours)
         if (triggers.isEmpty()) {
             cancelExamReminder(context, exam.id)
             return
@@ -171,6 +171,7 @@ object ExamReminderScheduler {
     private fun workTag(examId: String): String = "exam-reminder-tag-$examId"
 
     private fun resolveTriggerTimes(
+        context: Context,
         exam: Exam,
         quietHours: QuietHoursConfig
     ): List<ReminderTrigger> {
