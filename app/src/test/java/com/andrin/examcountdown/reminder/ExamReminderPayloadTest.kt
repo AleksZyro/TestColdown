@@ -5,12 +5,17 @@ import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.worker.ExamReminderWorker
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +47,36 @@ class ExamReminderPayloadTest {
         val jobs = WorkManager.getInstance(app)
             .getWorkInfosByTag("exam-reminder-tag-${exam.id}").get(10, TimeUnit.SECONDS)
         assertEquals(1, jobs.size)
+    }
+
+    @Test
+    fun simultaneousReplansLeaveOnePendingReminder() = runBlocking {
+        val exam = Exam(
+            id = "fixture-concurrent-reminders",
+            title = "Prüfung",
+            startsAtEpochMillis = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(2),
+            reminderMinutesBefore = 30
+        )
+        val quietHours = QuietHoursConfig(enabled = false)
+        coroutineScope {
+            launch { ExamReminderScheduler.scheduleExamReminder(app, exam, quietHours) }
+            launch { ExamReminderScheduler.scheduleExamReminder(app, exam, quietHours) }
+        }
+        val jobs = WorkManager.getInstance(app)
+            .getWorkInfosByTag("exam-reminder-tag-${exam.id}").get(10, TimeUnit.SECONDS)
+        assertEquals(1, jobs.count { it.state == WorkInfo.State.ENQUEUED })
+    }
+
+    @Test
+    fun startupFingerprintOnlyChangesForSchedulingInputs() {
+        val exam = Exam(id = "fixture", title = "Prüfung", startsAtEpochMillis = 100_000, reminderMinutesBefore = 1)
+        val quietHours = QuietHoursConfig(enabled = false)
+        val utc = ZoneId.of("UTC")
+        val fingerprint = reminderScheduleFingerprint(listOf(exam), quietHours, utc)
+
+        assertEquals(fingerprint, reminderScheduleFingerprint(listOf(exam.copy(title = "Anderer Titel")), quietHours, utc))
+        assertNotEquals(fingerprint, reminderScheduleFingerprint(listOf(exam.copy(reminderMinutesBefore = 2)), quietHours, utc))
+        assertNotEquals(fingerprint, reminderScheduleFingerprint(listOf(exam), quietHours, ZoneId.of("Europe/Zurich")))
     }
 
     @Test
