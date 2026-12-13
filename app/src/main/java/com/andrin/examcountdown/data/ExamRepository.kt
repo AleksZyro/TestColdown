@@ -22,6 +22,8 @@ import javax.crypto.spec.PBEKeySpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -134,6 +136,8 @@ class ExamRepository internal constructor(
     private val secureIcalUrlStore: SecureIcalUrlStore by lazy {
         secureIcalUrlStoreOverride ?: SecureIcalUrlStore(appContext)
     }
+    private val _secureIcalStoreError = MutableStateFlow<String?>(null)
+    val secureIcalStoreErrorFlow = _secureIcalStoreError.asStateFlow()
     private val snapshotStore = ExamSnapshotStore(preferencesDataStore, json)
     private val syncMetadataStore = ExamSyncMetadataStore()
 
@@ -159,7 +163,12 @@ class ExamRepository internal constructor(
         .map { preferences ->
             // Touch revision key so changes in encrypted storage trigger flow refresh.
             preferences[iCalUrlRevisionKey]
-            val secureUrls = secureIcalUrlStore.readAll()
+            val store = secureIcalUrlStore
+            if (store.consumeRecoveryNotice()) {
+                _secureIcalStoreError.value =
+                    "Der gespeicherte Kalender-Link war beschädigt. Bitte verbinde den Kalender erneut."
+            }
+            val secureUrls = store.readAll()
             if (secureUrls.isNotEmpty()) {
                 secureUrls
             } else {
@@ -171,6 +180,15 @@ class ExamRepository internal constructor(
                     ?: emptyList()
             }
         }
+        .catch { exception ->
+            if (exception !is SecureIcalStoreException) throw exception
+            _secureIcalStoreError.value = exception.message
+            emit(emptyList())
+        }
+
+    fun clearSecureIcalStoreError() {
+        _secureIcalStoreError.value = null
+    }
 
     val iCalUrlFlow: Flow<String> = iCalUrlsFlow
         .map { urls -> urls.firstOrNull().orEmpty() }

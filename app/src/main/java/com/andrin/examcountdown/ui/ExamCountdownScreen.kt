@@ -214,6 +214,7 @@ fun ExamCountdownScreen(
     val exams by viewModel.exams.collectAsStateWithLifecycle()
     val lessons by viewModel.lessons.collectAsStateWithLifecycle()
     val savedIcalUrls by viewModel.savedIcalUrls.collectAsStateWithLifecycle()
+    val secureIcalStoreError by viewModel.secureIcalStoreError.collectAsStateWithLifecycle()
     val importEventsEnabled by viewModel.importEventsEnabled.collectAsStateWithLifecycle()
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val onboardingPromptSeen by viewModel.onboardingPromptSeen.collectAsStateWithLifecycle()
@@ -593,6 +594,13 @@ fun ExamCountdownScreen(
         if (lastSeenVersion != BuildConfig.VERSION_NAME) {
             showChangelogDialog = true
         }
+    }
+
+    LaunchedEffect(secureIcalStoreError, preferencesLoaded, appLockEnabled, isAppUnlocked) {
+        val message = secureIcalStoreError ?: return@LaunchedEffect
+        if (!preferencesLoaded || (appLockEnabled && !isAppUnlocked)) return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        viewModel.clearSecureIcalStoreError()
     }
 
     val tabStateHolder = rememberSaveableStateHolder()

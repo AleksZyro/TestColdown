@@ -73,6 +73,11 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ""
     )
+    val secureIcalStoreError = repository.secureIcalStoreErrorFlow.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = null
+    )
     val importEventsEnabled = repository.importEventsEnabledFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -347,6 +352,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
             WidgetUpdater.updateAll(getApplication())
         }
     }
+
+    fun clearSecureIcalStoreError() = repository.clearSecureIcalStoreError()
 
     fun importFromIcal(url: String, includeEvents: Boolean, onDone: (String) -> Unit) {
         importFromIcal(urls = listOf(url), includeEvents = includeEvents, onDone = onDone)

@@ -26,7 +26,8 @@ class SecureIcalUrlStoreMigrationTest {
             }
         )
 
-        assertEquals("fresh store", result)
+        assertEquals("fresh store", result.value)
+        assertTrue(result.recoveredFromCorruption)
         assertEquals(2, attempts)
         assertTrue(deleted)
     }
@@ -66,7 +67,8 @@ class SecureIcalUrlStoreMigrationTest {
                 }
             )
             throw AssertionError("Expected recovery error")
-        } catch (actual: IllegalStateException) {
+        } catch (actual: SecureIcalStoreException) {
+            assertTrue(actual.requiresReconnect)
             assertTrue(actual.message.orEmpty().contains("erneut eingerichtet werden"))
         }
 

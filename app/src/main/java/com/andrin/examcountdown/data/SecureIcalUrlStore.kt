@@ -5,22 +5,46 @@ import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.security.GeneralSecurityException
 import javax.crypto.AEADBadTagException
+
+internal class SecureIcalStoreException(
+    message: String,
+    val requiresReconnect: Boolean,
+    cause: Throwable
+) : Exception(message, cause)
+
+internal data class SecurePreferencesOpenResult<T>(
+    val value: T,
+    val recoveredFromCorruption: Boolean
+)
 
 internal class SecureIcalUrlStore private constructor(
     private val securePreferences: SharedPreferences,
-    private val legacyPreferences: SharedPreferences?
+    private val legacyPreferences: SharedPreferences?,
+    val recoveredFromCorruption: Boolean
 ) {
-    constructor(context: Context) : this(
-        securePreferences = createEncryptedPreferences(
-            context = context.applicationContext,
-            fileName = PREFERENCES_NAME
-        ),
-        legacyPreferences = createEncryptedPreferences(
-            context = context.applicationContext,
-            fileName = LEGACY_PREFERENCES_NAME
-        )
+    @Volatile
+    private var recoveryNoticeConsumed = false
+
+    fun consumeRecoveryNotice(): Boolean {
+        if (!recoveredFromCorruption || recoveryNoticeConsumed) return false
+        recoveryNoticeConsumed = true
+        return true
+    }
+
+    private constructor(opened: Pair<SecurePreferencesOpenResult<SharedPreferences>, SecurePreferencesOpenResult<SharedPreferences>>) : this(
+        securePreferences = opened.first.value,
+        legacyPreferences = opened.second.value,
+        recoveredFromCorruption = opened.first.recoveredFromCorruption || opened.second.recoveredFromCorruption
     )
+
+    private constructor(context: Context, @Suppress("UNUSED_PARAMETER") marker: Unit) : this(
+        createEncryptedPreferences(context, PREFERENCES_NAME) to
+            createEncryptedPreferences(context, LEGACY_PREFERENCES_NAME)
+    )
+
+    constructor(context: Context) : this(context.applicationContext, Unit)
 
     @VisibleForTesting
     internal constructor(
@@ -30,7 +54,8 @@ internal class SecureIcalUrlStore private constructor(
         marker: TestConstructorMarker = TestConstructorMarker
     ) : this(
         securePreferences = securePreferencesOverride,
-        legacyPreferences = legacyPreferencesOverride
+        legacyPreferences = legacyPreferencesOverride,
+        recoveredFromCorruption = false
     )
 
     private fun migrateLegacyUrlsIfNeeded(): List<String> {
@@ -128,42 +153,73 @@ internal class SecureIcalUrlStore private constructor(
         private fun createEncryptedPreferences(
             context: Context,
             fileName: String
-        ): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
+        ): SecurePreferencesOpenResult<SharedPreferences> {
+            val masterKey = try {
+                MasterKey.Builder(context)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                    .build()
+            } catch (exception: GeneralSecurityException) {
+                throw SecureIcalStoreException(
+                    "Sichere Kalender-Speicherung ist vorübergehend nicht verfügbar.",
+                    requiresReconnect = false,
+                    cause = exception
+                )
+            } catch (exception: SecurityException) {
+                throw SecureIcalStoreException(
+                    "Sichere Kalender-Speicherung ist vorübergehend nicht verfügbar.",
+                    requiresReconnect = false,
+                    cause = exception
+                )
+            }
 
-            return recoverEncryptedPreferences(
-                deleteUnreadableFile = { context.deleteSharedPreferences(fileName) },
-                open = {
-                    EncryptedSharedPreferences.create(
-                    context,
-                    fileName,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                    )
-                }
-            )
+            return try {
+                recoverEncryptedPreferences(
+                    deleteUnreadableFile = { context.deleteSharedPreferences(fileName) },
+                    open = {
+                        EncryptedSharedPreferences.create(
+                            context,
+                            fileName,
+                            masterKey,
+                            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+                        )
+                    }
+                )
+            } catch (exception: SecureIcalStoreException) {
+                throw exception
+            } catch (exception: GeneralSecurityException) {
+                throw SecureIcalStoreException(
+                    "Sichere Kalender-Speicherung ist vorübergehend nicht verfügbar.",
+                    requiresReconnect = false,
+                    cause = exception
+                )
+            } catch (exception: SecurityException) {
+                throw SecureIcalStoreException(
+                    "Sichere Kalender-Speicherung ist vorübergehend nicht verfügbar.",
+                    requiresReconnect = false,
+                    cause = exception
+                )
+            }
         }
 
         internal fun <T> recoverEncryptedPreferences(
             deleteUnreadableFile: () -> Unit,
             open: () -> T
-        ): T = try {
-            open()
+        ): SecurePreferencesOpenResult<T> = try {
+            SecurePreferencesOpenResult(open(), recoveredFromCorruption = false)
         } catch (corruptFile: AEADBadTagException) {
             // Only an authentication-tag failure proves the stored encrypted
             // preferences are unreadable. Keystore/key-generation failures keep
             // the file so a transient system problem cannot destroy user data.
             deleteUnreadableFile()
             try {
-                open()
+                SecurePreferencesOpenResult(open(), recoveredFromCorruption = true)
             } catch (retryFailure: Exception) {
                 retryFailure.addSuppressed(corruptFile)
-                throw IllegalStateException(
+                throw SecureIcalStoreException(
                     "Kalender-Verbindung muss nach einem Speicherfehler erneut eingerichtet werden.",
-                    retryFailure
+                    requiresReconnect = true,
+                    cause = retryFailure
                 )
             }
         }
