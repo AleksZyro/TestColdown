@@ -1,12 +1,15 @@
 package com.andrin.examcountdown.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -73,4 +76,25 @@ internal fun ObserveAppLockLifecycle(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+}
+
+@Composable
+internal fun AppLockContentGate(
+    preferencesLoaded: Boolean,
+    lockEnabled: Boolean,
+    lockInitialized: Boolean,
+    unlocked: Boolean,
+    lockedContent: @Composable () -> Unit
+): Boolean {
+    val waitingForLock = lockEnabled && !lockInitialized
+    if (!preferencesLoaded || waitingForLock) {
+        Surface(modifier = Modifier.fillMaxSize()) {}
+        return false
+    }
+    if (lockEnabled && !unlocked) {
+        Surface(modifier = Modifier.fillMaxSize()) {}
+        lockedContent()
+        return false
+    }
+    return true
 }
