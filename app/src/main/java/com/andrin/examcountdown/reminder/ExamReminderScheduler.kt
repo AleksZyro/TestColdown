@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.reminder
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -102,18 +103,26 @@ object ExamReminderScheduler {
 
     fun syncFromStoredExams(context: Context) {
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            val repository = ExamRepository(context.applicationContext)
-            val quietHours = repository.readQuietHoursConfig()
-            val exams = repository.readSnapshot()
-            exams.forEach { exam ->
-                scheduleExamReminder(
-                    context = context,
-                    exam = exam,
-                    quietHoursOverride = quietHours
-                )
-            }
+            runCatching { syncFromStoredExamsNow(context) }
+                .onFailure { exception -> Log.e(TAG, "Could not reschedule exam reminders", exception) }
         }
     }
+
+    suspend fun syncFromStoredExamsNow(context: Context) {
+        val appContext = context.applicationContext
+        val repository = ExamRepository(appContext)
+        val quietHours = repository.readQuietHoursConfig()
+        val exams = repository.readSnapshot()
+        exams.forEach { exam ->
+            scheduleExamReminder(
+                context = appContext,
+                exam = exam,
+                quietHoursOverride = quietHours
+            )
+        }
+    }
+
+    private const val TAG = "ExamReminderScheduler"
 
     fun scheduleSnoozeReminder(
         context: Context,
