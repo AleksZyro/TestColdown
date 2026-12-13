@@ -17,8 +17,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 object ExamReminderScheduler {
+    private val storedExamSyncMutex = Mutex()
+
     suspend fun scheduleExamReminder(
         context: Context,
         exam: Exam,
@@ -108,7 +112,7 @@ object ExamReminderScheduler {
         }
     }
 
-    suspend fun syncFromStoredExamsNow(context: Context) {
+    suspend fun syncFromStoredExamsNow(context: Context) = storedExamSyncMutex.withLock {
         val appContext = context.applicationContext
         val repository = ExamRepository(appContext)
         val quietHours = repository.readQuietHoursConfig()
