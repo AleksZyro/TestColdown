@@ -20,7 +20,7 @@ class ExamCountdownApp : Application() {
         super.onCreate()
         ExamNotificationManager.ensureChannel(this)
         TimetableSyncNotificationManager.ensureChannel(this)
-        ExamReminderScheduler.syncFromStoredExams(this)
+        ExamReminderScheduler.reconcileAfterProcessStart(this)
         IcalSyncScheduler.scheduleFromRepository(this)
         appScope.launch {
             val shouldTriggerImmediateSync = runCatching {

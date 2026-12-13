@@ -6,26 +6,46 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.await
+import com.andrin.examcountdown.BuildConfig
 import com.andrin.examcountdown.R
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
 import com.andrin.examcountdown.worker.ExamReminderWorker
+import com.andrin.examcountdown.worker.ReminderClockChangeWorker
+import java.io.IOException
+import java.security.MessageDigest
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 object ExamReminderScheduler {
+    private val scheduleMutex = Mutex()
+
     suspend fun scheduleExamReminder(
         context: Context,
         exam: Exam,
         quietHoursOverride: QuietHoursConfig? = null
-    ) {
+    ) = scheduleMutex.withLock {
         val appContext = context.applicationContext
-        val quietHours = quietHoursOverride ?: ExamRepository(appContext).readQuietHoursConfig()
+        val repository = ExamRepository(appContext)
+        val current = if (quietHoursOverride != null) exam else {
+            repository.readSnapshotForReminder().firstOrNull { it.id == exam.id }
+                ?: return@withLock
+        }
+        val quietHours = quietHoursOverride ?: repository.readQuietHoursConfig()
+        scheduleReminder(appContext, current, quietHours)
+    }
+
+    private suspend fun scheduleReminder(
+        appContext: Context,
+        exam: Exam,
+        quietHours: QuietHoursConfig
+    ) {
         val triggers = resolveTriggerTimes(exam, quietHours)
         val workManager = WorkManager.getInstance(appContext)
         workManager.cancelAllWorkByTag(workTag(exam.id)).await()
@@ -64,12 +84,12 @@ object ExamReminderScheduler {
         WorkManager.getInstance(context).cancelAllWorkByTag(workTag(examId))
     }
 
-    fun clearStoredExamReminders(context: Context, examId: String) {
-        cancelExamReminder(context, examId)
-        // Keep deliberate snoozes through ordinary rescheduling, but cancel even
-        // legacy untagged snoozes when their exam or reminder is replaced.
-        WorkManager.getInstance(context).cancelUniqueWork(snoozeWorkName(examId))
-        WorkManager.getInstance(context).cancelAllWorkByTag(quietDeliveryTag(examId))
+    suspend fun clearStoredExamReminders(context: Context, examId: String) = scheduleMutex.withLock {
+        val work = WorkManager.getInstance(context)
+        work.cancelAllWorkByTag(workTag(examId)).await()
+        // Keep deliberate snoozes during ordinary rescheduling.
+        work.cancelUniqueWork(snoozeWorkName(examId)).await()
+        work.cancelAllWorkByTag(quietDeliveryTag(examId)).await()
         ExamNotificationManager.dismissReminder(context, examId)
     }
 
@@ -106,19 +126,38 @@ object ExamReminderScheduler {
     internal fun quietDeliveryTag(examId: String): String = "exam-reminder-quiet-tag-$examId"
 
     fun syncFromStoredExams(context: Context) {
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            replanStoredExams(context.applicationContext)
-        }
+        ReminderClockChangeWorker.enqueue(context.applicationContext)
     }
 
-    internal suspend fun replanStoredExams(context: Context) {
-        val appContext = context.applicationContext
-        val repository = ExamRepository(appContext)
-        val quietHours = repository.readQuietHoursConfig()
-        repository.readSnapshot().forEach { exam ->
-            scheduleExamReminder(appContext, exam, quietHours)
-        }
+    fun reconcileAfterProcessStart(context: Context) {
+        ReminderClockChangeWorker.enqueueStartup(context.applicationContext)
     }
+
+    internal suspend fun replanStoredExams(context: Context, onlyIfChanged: Boolean = false) =
+        scheduleMutex.withLock {
+            val appContext = context.applicationContext
+            val repository = ExamRepository(appContext)
+            val quietHours = repository.readQuietHoursConfig()
+            val exams = repository.readSnapshotForReminder()
+            val fingerprint = reminderScheduleFingerprint(exams, quietHours, ZoneId.systemDefault())
+            val state = appContext.getSharedPreferences("reminder_schedule_state", Context.MODE_PRIVATE)
+            if (onlyIfChanged && state.getString("fingerprint", null) == fingerprint) {
+                return@withLock
+            }
+
+            val ids = exams.mapTo(HashSet()) { it.id }
+            val work = WorkManager.getInstance(appContext)
+            for (removed in state.getStringSet("exam_ids", emptySet()).orEmpty() - ids) {
+                work.cancelAllWorkByTag(workTag(removed)).await()
+                work.cancelUniqueWork(snoozeWorkName(removed)).await()
+                work.cancelAllWorkByTag(quietDeliveryTag(removed)).await()
+                ExamNotificationManager.dismissReminder(appContext, removed)
+            }
+            for (exam in exams) scheduleReminder(appContext, exam, quietHours)
+            if (!state.edit().putString("fingerprint", fingerprint).putStringSet("exam_ids", ids).commit()) {
+                throw IOException("Gespeicherter Erinnerungsstand konnte nicht aktualisiert werden.")
+            }
+        }
 
     fun scheduleSnoozeReminder(
         context: Context,
@@ -234,3 +273,31 @@ object ExamReminderScheduler {
         return context.getString(R.string.reminder_lead_time, parts.joinToString(" "))
     }
 }
+
+@Serializable
+private data class ReminderScheduleEntry(
+    val id: String,
+    val startsAt: Long,
+    val customReminder: Long?,
+    val leadTimes: List<Long>
+)
+
+internal fun reminderScheduleFingerprint(
+    exams: List<Exam>,
+    quietHours: QuietHoursConfig,
+    zone: ZoneId
+): String {
+    val entries = exams.sortedBy { it.id }.map { exam ->
+        ReminderScheduleEntry(
+            exam.id,
+            exam.startsAtEpochMillis,
+            exam.reminderAtEpochMillis,
+            exam.normalizedReminderLeadTimes()
+        )
+    }
+    val config = "${BuildConfig.VERSION_CODE}|${zone.id}|${quietHours.enabled}|" +
+        "${quietHours.startMinutesOfDay}|${quietHours.endMinutesOfDay}|${Json.encodeToString(entries)}"
+    return MessageDigest.getInstance("SHA-256").digest(config.toByteArray()).toHexFingerprint()
+}
+
+private fun ByteArray.toHexFingerprint(): String = joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
