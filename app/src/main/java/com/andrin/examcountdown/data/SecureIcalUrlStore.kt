@@ -5,20 +5,32 @@ import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.io.IOException
+import java.security.GeneralSecurityException
+import javax.crypto.AEADBadTagException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 internal class SecureIcalUrlStore private constructor(
-    private val securePreferences: SharedPreferences,
-    private val legacyPreferences: SharedPreferences?
+    openPrimary: () -> OpenedCalendarPreferences,
+    openLegacy: () -> SharedPreferences?
 ) {
+    private val primary by lazy(openPrimary)
+    private val securePreferences get() = primary.preferences
+    private val legacyPreferences by lazy(openLegacy)
+    private val storageProblem = MutableStateFlow(false)
+    internal val needsCalendarReconnect = storageProblem.asStateFlow()
+
     constructor(context: Context) : this(
-        securePreferences = createEncryptedPreferences(
-            context = context.applicationContext,
-            fileName = PREFERENCES_NAME
-        ),
-        legacyPreferences = createEncryptedPreferences(
-            context = context.applicationContext,
-            fileName = LEGACY_PREFERENCES_NAME
-        )
+        openPrimary = { openPrimaryPreferences(context.applicationContext) },
+        openLegacy = {
+            try {
+                createEncryptedPreferences(context.applicationContext, LEGACY_PREFERENCES_NAME)
+            } catch (error: Exception) {
+                if (!isCalendarStorageFailure(error)) throw error
+                null
+            }
+        }
     )
 
     @VisibleForTesting
@@ -28,8 +40,8 @@ internal class SecureIcalUrlStore private constructor(
         @Suppress("UNUSED_PARAMETER")
         marker: TestConstructorMarker = TestConstructorMarker
     ) : this(
-        securePreferences = securePreferencesOverride,
-        legacyPreferences = legacyPreferencesOverride
+        openPrimary = { OpenedCalendarPreferences(securePreferencesOverride, recovered = false) },
+        openLegacy = { legacyPreferencesOverride }
     )
 
     private fun migrateLegacyUrlsIfNeeded(): List<String> {
@@ -98,7 +110,15 @@ internal class SecureIcalUrlStore private constructor(
     fun read(): String? = readAll().firstOrNull()
 
     fun readAll(): List<String> {
-        return migrateLegacyUrlsIfNeeded()
+        return try {
+            val urls = migrateLegacyUrlsIfNeeded()
+            storageProblem.value = primary.recovered && urls.isEmpty()
+            urls
+        } catch (error: Exception) {
+            if (!isCalendarStorageFailure(error)) throw error
+            storageProblem.value = true
+            emptyList()
+        }
     }
 
     fun write(url: String?) {
@@ -112,8 +132,15 @@ internal class SecureIcalUrlStore private constructor(
             .distinct()
             .take(MAX_ICAL_URLS)
 
-        persistUrls(normalized)
-        clearLegacyEntries()
+        try {
+            persistUrls(normalized)
+            clearLegacyEntries()
+            storageProblem.value = false
+        } catch (error: Exception) {
+            if (!isCalendarStorageFailure(error)) throw error
+            storageProblem.value = true
+            throw IOException("Kalenderspeicher nicht verfügbar. Verbinde den Kalender erneut, sobald der Gerätespeicher entsperrt ist.", error)
+        }
     }
 
     companion object {
@@ -124,14 +151,30 @@ internal class SecureIcalUrlStore private constructor(
         private const val MAX_ICAL_URLS = 2
         internal object TestConstructorMarker
 
+        private fun masterKey(context: Context): MasterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+
+        private fun openPrimaryPreferences(context: Context): OpenedCalendarPreferences {
+            val key = masterKey(context)
+            val recoveryState = context.getSharedPreferences("calendar_store_recovery_state", Context.MODE_PRIVATE)
+            return openRecoverableCalendarPreferences(
+                useRecovery = recoveryState.getBoolean("use_recovery", false),
+                openOriginal = { createEncryptedPreferences(context, PREFERENCES_NAME, key) },
+                openRecovery = { createEncryptedPreferences(context, "${PREFERENCES_NAME}_recovered", key) },
+                persistRecovery = {
+                    if (!recoveryState.edit().putBoolean("use_recovery", true).commit()) {
+                        throw IOException("Kalender-Wiederherstellung konnte nicht gespeichert werden.")
+                    }
+                }
+            )
+        }
+
         private fun createEncryptedPreferences(
             context: Context,
-            fileName: String
+            fileName: String,
+            masterKey: MasterKey = masterKey(context)
         ): SharedPreferences {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-
             return EncryptedSharedPreferences.create(
                 context,
                 fileName,
@@ -142,3 +185,28 @@ internal class SecureIcalUrlStore private constructor(
         }
     }
 }
+
+internal data class OpenedCalendarPreferences(
+    val preferences: SharedPreferences,
+    val recovered: Boolean
+)
+
+internal fun openRecoverableCalendarPreferences(
+    useRecovery: Boolean,
+    openOriginal: () -> SharedPreferences,
+    openRecovery: () -> SharedPreferences,
+    persistRecovery: () -> Unit
+): OpenedCalendarPreferences {
+    if (useRecovery) return OpenedCalendarPreferences(openRecovery(), recovered = true)
+    return try {
+        OpenedCalendarPreferences(openOriginal(), recovered = false)
+    } catch (error: Exception) {
+        if (generateSequence<Throwable>(error) { it.cause }.none { it is AEADBadTagException }) throw error
+        val fresh = openRecovery()
+        persistRecovery()
+        OpenedCalendarPreferences(fresh, recovered = true)
+    }
+}
+
+private fun isCalendarStorageFailure(error: Exception): Boolean =
+    error is GeneralSecurityException || error is IOException || error is SecurityException

@@ -62,6 +62,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList()
     )
+    val needsCalendarReconnect = repository.needsCalendarReconnect
+
     val savedIcalUrls = repository.iCalUrlsFlow.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),

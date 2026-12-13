@@ -218,6 +218,7 @@ fun ExamCountdownScreen(
     val onboardingDone by viewModel.onboardingDone.collectAsStateWithLifecycle()
     val onboardingPromptSeen by viewModel.onboardingPromptSeen.collectAsStateWithLifecycle()
     val preferencesLoaded by viewModel.preferencesLoaded.collectAsStateWithLifecycle()
+    val needsCalendarReconnect by viewModel.needsCalendarReconnect.collectAsStateWithLifecycle()
     val quietHours by viewModel.quietHours.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val syncDiagnostics by viewModel.syncDiagnostics.collectAsStateWithLifecycle()
@@ -561,6 +562,12 @@ fun ExamCountdownScreen(
             writeDocumentData({ context.contentResolver.openOutputStream(uri) }) { output ->
                 writeSimplePdf(output, payload.first, payload.second)
             }
+        }
+    }
+
+    LaunchedEffect(needsCalendarReconnect, appLockEnabled, isAppUnlocked) {
+        if (needsCalendarReconnect && (!appLockEnabled || isAppUnlocked)) {
+            snackbarHostState.showSnackbar("Der Kalenderspeicher ist nicht verfügbar. Verbinde deinen Kalender erneut.")
         }
     }
 
