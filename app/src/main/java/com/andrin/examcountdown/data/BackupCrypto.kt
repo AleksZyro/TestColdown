@@ -20,25 +20,26 @@ object BackupCrypto {
     private const val MIN_PASSWORD_LENGTH = 10
 
     fun isEncryptedPayload(raw: String): Boolean {
-        return raw.trim().startsWith(ENCRYPTED_PREFIX)
+        val payload = raw.trim()
+        return payload.startsWith(ENCRYPTED_PREFIX) || payload.startsWith(LEGACY_PREFIX)
     }
 
     fun encrypt(plainText: String, password: String): String {
         require(plainText.isNotBlank()) { "Backup ist leer." }
-        val normalizedPassword = password
-        require(normalizedPassword.length >= MIN_PASSWORD_LENGTH) {
+        require(password.length >= MIN_PASSWORD_LENGTH && password.isNotBlank()) {
             "Passwort muss mindestens $MIN_PASSWORD_LENGTH Zeichen haben."
         }
 
         val salt = ByteArray(SALT_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(IV_SIZE_BYTES).also { SecureRandom().nextBytes(it) }
-        val key = deriveKey(normalizedPassword, salt)
+        val key = deriveKey(password, salt, PBKDF2_ITERATIONS)
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
         val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
 
-        return ENCRYPTED_PREFIX + listOf(PBKDF2_ITERATIONS.toString(),
+        return ENCRYPTED_PREFIX + listOf(
+            PBKDF2_ITERATIONS.toString(),
             encodeBase64(salt),
             encodeBase64(iv),
             encodeBase64(encrypted)
@@ -48,17 +49,21 @@ object BackupCrypto {
     fun decrypt(payload: String, password: String): String {
         val normalizedPayload = payload.trim()
         require(isEncryptedPayload(normalizedPayload)) { "Backup ist nicht verschlüsselt." }
-        val normalizedPassword = password
+        val legacy = normalizedPayload.startsWith(LEGACY_PREFIX)
+        val normalizedPassword = if (legacy) password.trim() else password
         require(normalizedPassword.isNotEmpty()) { "Passwort erforderlich." }
 
-        val legacy = normalizedPayload.startsWith(LEGACY_PREFIX)
         val prefix = if (legacy) LEGACY_PREFIX else ENCRYPTED_PREFIX
         val rawContent = normalizedPayload.removePrefix(prefix)
         val parts = rawContent.split('.')
         require(parts.size == if (legacy) 3 else 4) { "Ungültiges Backup-Format." }
 
-        val iterations = if (legacy) LEGACY_PBKDF2_ITERATIONS else parts[0].toIntOrNull()
-            ?.takeIf { it in 100_000..2_000_000 } ?: throw IllegalArgumentException("Ungültige KDF-Parameter.")
+        val iterations = if (legacy) {
+            LEGACY_PBKDF2_ITERATIONS
+        } else {
+            parts[0].toIntOrNull()?.takeIf { it in 100_000..2_000_000 }
+                ?: throw IllegalArgumentException("Ungültige KDF-Parameter.")
+        }
         val offset = if (legacy) 0 else 1
         val salt = decodeBase64(parts[offset])
         val iv = decodeBase64(parts[offset + 1])
@@ -75,7 +80,7 @@ object BackupCrypto {
         }
     }
 
-    private fun deriveKey(password: String, salt: ByteArray, iterations: Int = PBKDF2_ITERATIONS): SecretKeySpec {
+    private fun deriveKey(password: String, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(password.toCharArray(), salt, iterations, KEY_SIZE_BITS)
         return try {
             val keyFactory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
