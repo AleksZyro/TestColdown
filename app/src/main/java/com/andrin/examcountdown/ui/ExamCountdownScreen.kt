@@ -917,7 +917,7 @@ fun ExamCountdownScreen(
     if (showBackupExportDialog) {
         BackupExportDialog(
             title = "Backup Export",
-            message = "Standard: verschlüsselt (empfohlen). Unverschlüsselt nur mit Warn-Bestätigung.",
+            message = "Standard: verschlüsselt (empfohlen). Leerzeichen am Anfang und Ende zählen zum Passwort. Unverschlüsselt nur nach Bestätigung.",
             password = backupExportPassword,
             allowUnencrypted = backupExportAllowUnencrypted,
             confirmLabel = "Exportieren",
@@ -947,7 +947,7 @@ fun ExamCountdownScreen(
                     return@confirmExport
                 }
                 showBackupExportDialog = false
-                val password = backupExportPassword.trim()
+                val password = backupExportPassword
                 backupExportPassword = ""
                 backupViewModel.prepareBackupDocument(exportMode, password)
             }
