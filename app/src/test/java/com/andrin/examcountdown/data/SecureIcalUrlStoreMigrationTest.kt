@@ -1,11 +1,78 @@
 package com.andrin.examcountdown.data
 
 import android.content.SharedPreferences
+import java.security.KeyStoreException
+import javax.crypto.AEADBadTagException
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SecureIcalUrlStoreMigrationTest {
+
+    @Test
+    fun recovery_deletes_only_an_unreadable_file_and_reopens_it_once() {
+        var attempts = 0
+        var deleted = false
+
+        val result = SecureIcalUrlStore.recoverEncryptedPreferences(
+            deleteUnreadableFile = { deleted = true },
+            open = {
+                attempts++
+                if (attempts == 1) throw AEADBadTagException("corrupt preferences")
+                "fresh store"
+            }
+        )
+
+        assertEquals("fresh store", result)
+        assertEquals(2, attempts)
+        assertTrue(deleted)
+    }
+
+    @Test
+    fun recovery_preserves_the_file_when_the_keystore_temporarily_fails() {
+        val failure = KeyStoreException("keystore temporarily unavailable")
+        var deleted = false
+
+        try {
+            SecureIcalUrlStore.recoverEncryptedPreferences(
+                deleteUnreadableFile = { deleted = true },
+                open = { throw failure }
+            )
+            throw AssertionError("Expected keystore error")
+        } catch (actual: KeyStoreException) {
+            assertSame(failure, actual)
+        }
+
+        assertFalse(deleted)
+    }
+
+    @Test
+    fun recovery_reports_a_failed_reopen_with_a_reconnect_message() {
+        var attempts = 0
+        var deleted = false
+        try {
+            SecureIcalUrlStore.recoverEncryptedPreferences(
+                deleteUnreadableFile = { deleted = true },
+                open = {
+                    attempts++
+                    throw if (attempts == 1) {
+                        AEADBadTagException("corrupt preferences")
+                    } else {
+                        IllegalStateException("master key unavailable")
+                    }
+                }
+            )
+            throw AssertionError("Expected recovery error")
+        } catch (actual: IllegalStateException) {
+            assertTrue(actual.message.orEmpty().contains("erneut eingerichtet werden"))
+        }
+
+        assertTrue(deleted)
+        assertEquals(2, attempts)
+    }
 
     @Test
     fun readAll_whenLegacyHasSingleUrl_migratesToSecureStoreAndClearsLegacy() {
