@@ -183,25 +183,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
-enum class HomeTab(
-    val title: String,
-    val shortTitle: String,
-    val route: String,
-    val icon: ImageVector
-) {
-    EXAMS("Prüfungen", "Prüfungen", "exams", Icons.Outlined.School),
-    TIMETABLE("Stundenplan", "Plan", "timetable", Icons.Outlined.Schedule),
-    EVENTS("Agenda", "Agenda", "events", Icons.Outlined.CalendarToday),
-    GRADES("Notenrechner", "Noten", "grades", Icons.Outlined.Calculate),
-    SETTINGS("Einstellungen", "Optionen", "settings", Icons.Outlined.Settings);
-
-    companion object {
-        fun fromRoute(route: String?): HomeTab {
-            return entries.firstOrNull { it.route == route } ?: EXAMS
-        }
-    }
-}
-
 private data class StudyWeekdayOption(
     val dayOfWeek: DayOfWeek,
     val shortLabel: String
