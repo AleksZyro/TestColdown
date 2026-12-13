@@ -2,11 +2,18 @@ package com.andrin.examcountdown.data
 
 import com.andrin.examcountdown.BuildConfig
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Proxy
 import java.net.URL
 import java.nio.charset.Charset
+import java.util.concurrent.TimeUnit
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 internal class IcalResponseTooLargeException :
     IOException("Die iCal-Antwort überschreitet das Limit von 2 MB. Wähle, falls möglich, einen kleineren Kalender.")
@@ -25,15 +32,27 @@ internal object IcalHttpClient {
     private const val MAX_REDIRECTS = 4
     private const val MAX_RESPONSE_BYTES = 2_000_000
     private val charsetParameter = Regex(""";\s*charset\s*=\s*(?:"([^"]+)"|([^;\s]+))""", RegexOption.IGNORE_CASE)
+    private val http = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .proxy(Proxy.NO_PROXY)
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                validateIcalDns(hostname, Dns.SYSTEM.lookup(hostname))
+        })
+        .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+        .build()
+
     @Volatile
-    internal var connectionFactory: (String) -> HttpURLConnection = { url ->
-        URL(url).openConnection() as HttpURLConnection
-    }
+    internal var connectionFactory: ((String) -> HttpURLConnection)? = null
+
+    @Volatile
+    internal var dnsForTest: ((String) -> List<InetAddress>)? = null
 
     internal fun resetConnectionFactoryForTest() {
-        connectionFactory = { url ->
-            URL(url).openConnection() as HttpURLConnection
-        }
+        connectionFactory = null
+        dnsForTest = null
     }
 
     fun download(url: String): String {
@@ -57,29 +76,12 @@ internal object IcalHttpClient {
         var redirects = 0
 
         while (true) {
-            val connection = connectionFactory(currentUrl).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "ExamCountdown/${BuildConfig.VERSION_NAME}")
-                setRequestProperty("Accept", "text/calendar, text/plain, */*")
-                previousEtag
+            openReply(currentUrl, previousEtag, previousLastModified).use { reply ->
+                val code = reply.code
+                val etag = reply.header("ETag")
                     ?.trim()
                     ?.takeIf { it.isNotBlank() }
-                    ?.let { setRequestProperty("If-None-Match", it) }
-                previousLastModified
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { setRequestProperty("If-Modified-Since", it) }
-            }
-
-            try {
-                val code = connection.responseCode
-                val etag = connection.getHeaderField("ETag")
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                val lastModified = connection.getHeaderField("Last-Modified")
+                val lastModified = reply.header("Last-Modified")
                     ?.trim()
                     ?.takeIf { it.isNotBlank() }
 
@@ -94,7 +96,7 @@ internal object IcalHttpClient {
                 }
 
                 if (code in 300..399) {
-                    val locationHeader = connection.getHeaderField("Location")
+                    val locationHeader = reply.header("Location")
                         ?.trim()
                         ?.takeIf { it.isNotBlank() }
                         ?: throw IOException("HTTP-$code")
@@ -104,19 +106,19 @@ internal object IcalHttpClient {
                     val resolvedUrl = URL(URL(currentUrl), locationHeader).toString()
                     currentUrl = normalizeAndValidateIcalUrl(resolvedUrl)
                     redirects += 1
-                    continue
+                    return@use
                 }
 
                 if (code !in 200..299) {
                     throw IOException("HTTP-$code")
                 }
 
-                val charsetName = connection.getHeaderField("Content-Type")?.let(charsetParameter::find)
+                val charsetName = reply.header("Content-Type")?.let(charsetParameter::find)
                     ?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }
                 val charset = charsetName?.let {
                     runCatching { Charset.forName(it) }.getOrDefault(Charsets.UTF_8)
                 } ?: Charsets.UTF_8
-                val body = connection.inputStream.use { stream ->
+                val body = reply.stream().use { stream ->
                     readResponseWithLimit(stream, charset)
                 }.ifBlank {
                     throw IOException("Leere iCal-Antwort")
@@ -129,10 +131,56 @@ internal object IcalHttpClient {
                     lastModified = lastModified,
                     notModified = false
                 )
-            } finally {
-                connection.disconnect()
             }
         }
+    }
+
+    private class Reply(
+        val code: Int,
+        val header: (String) -> String?,
+        val stream: () -> InputStream,
+        val release: () -> Unit
+    ) : Closeable {
+        override fun close() = release()
+    }
+
+    private fun openReply(url: String, previousEtag: String?, previousLastModified: String?): Reply {
+        val headers = buildMap {
+            put("User-Agent", "ExamCountdown/${BuildConfig.VERSION_NAME}")
+            put("Accept", "text/calendar, text/plain, */*")
+            previousEtag?.trim()?.takeIf(String::isNotEmpty)?.let { put("If-None-Match", it) }
+            previousLastModified?.trim()?.takeIf(String::isNotEmpty)?.let { put("If-Modified-Since", it) }
+        }
+        val fake = connectionFactory
+        if (fake != null) {
+            dnsForTest?.let { resolve ->
+                val host = URL(url).host
+                validateIcalDns(host, resolve(host))
+            }
+            val connection = fake(url)
+            return try {
+                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = CONNECT_TIMEOUT_MS
+                connection.readTimeout = READ_TIMEOUT_MS
+                headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+                Reply(connection.responseCode, connection::getHeaderField, connection::getInputStream, connection::disconnect)
+            } catch (error: Exception) {
+                connection.disconnect()
+                throw error
+            }
+        }
+
+        val request = Request.Builder().url(url).apply {
+            headers.forEach { (name, value) -> header(name, value) }
+        }.build()
+        val response = http.newCall(request).execute()
+        return Reply(
+            response.code,
+            { name -> response.header(name) },
+            { response.body?.byteStream() ?: throw IOException("Leere iCal-Antwort") },
+            response::close
+        )
     }
 
     private fun readResponseWithLimit(stream: InputStream, charset: Charset): String {
