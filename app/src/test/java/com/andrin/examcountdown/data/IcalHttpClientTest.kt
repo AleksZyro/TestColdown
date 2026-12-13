@@ -4,6 +4,7 @@ import com.andrin.examcountdown.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -103,6 +104,44 @@ class IcalHttpClientTest {
             assertEquals("\"etag-new\"", response.etag)
             assertEquals("Thu, 02 Jan 2025 08:30:00 GMT", response.lastModified)
             assertNull(response.body)
+        } finally {
+            IcalHttpClient.resetConnectionFactoryForTest()
+        }
+    }
+
+    @Test
+    fun rejectsUnsafeDnsResultsBeforeOpeningAConnection() {
+        IcalHttpClient.connectionFactory = { error("No connection may be opened") }
+        IcalHttpClient.dnsForTest = {
+            listOf(InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8)), InetAddress.getLoopbackAddress())
+        }
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                IcalHttpClient.download("https://calendar.example/fixture.ics")
+            }
+        } finally {
+            IcalHttpClient.resetConnectionFactoryForTest()
+        }
+    }
+
+    @Test
+    fun checksResolvedAddressesAtEachRedirectBeforeOpeningThatConnection() {
+        val requests = mutableListOf<String>()
+        IcalHttpClient.connectionFactory = {
+            requests += it
+            FakeHttpConnection(URL(it), 302, mapOf("Location" to "https://redirect.example/fixture.ics"))
+        }
+        IcalHttpClient.dnsForTest = { host ->
+            listOf(
+                if (host == "calendar.example") InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))
+                else InetAddress.getLoopbackAddress()
+            )
+        }
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                IcalHttpClient.download("https://calendar.example/fixture.ics")
+            }
+            assertEquals(listOf("https://calendar.example/fixture.ics"), requests)
         } finally {
             IcalHttpClient.resetConnectionFactoryForTest()
         }
