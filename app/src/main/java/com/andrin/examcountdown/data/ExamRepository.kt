@@ -134,6 +134,7 @@ class ExamRepository internal constructor(
     private val secureIcalUrlStore: SecureIcalUrlStore by lazy {
         secureIcalUrlStoreOverride ?: SecureIcalUrlStore(appContext)
     }
+    val needsCalendarReconnect get() = secureIcalUrlStore.needsCalendarReconnect
     private val snapshotStore = ExamSnapshotStore(preferencesDataStore, json)
     private val syncMetadataStore = ExamSyncMetadataStore()
 
@@ -363,7 +364,7 @@ class ExamRepository internal constructor(
     }
 
     suspend fun migrateLegacyIcalUrlIfNeeded() {
-        if (secureIcalUrlStore.readAll().isNotEmpty()) return
+        if (secureIcalUrlStore.readAll().isNotEmpty() || needsCalendarReconnect.value) return
         val preferences = preferencesFlow.first()
         val legacyUrl = normalizeImportedIcalUrlOrNull(preferences[iCalUrlKey]) ?: return
         secureIcalUrlStore.writeAll(listOf(legacyUrl))
