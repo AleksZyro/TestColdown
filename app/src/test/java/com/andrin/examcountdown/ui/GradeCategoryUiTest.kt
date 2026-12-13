@@ -1,12 +1,9 @@
 package com.andrin.examcountdown.ui
 
-import android.content.Context
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,24 +22,6 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GradeCategoryUiTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test fun restoredRowsUseFreshIdsWhenAddingAndDeleting() {
-        val storage = ApplicationProvider.getApplicationContext<Context>()
-            .getSharedPreferences("grade_calculator", Context.MODE_PRIVATE)
-        storage.edit().putString(
-            "rows",
-            "[{\"id\":3,\"grade\":\"\",\"weight\":\"1\",\"category\":\"Allgemein\"}]"
-        ).commit()
-
-        compose.setContent { ExamCountdownTheme { GradeCalculatorScreen() } }
-        compose.waitForIdle()
-        compose.onNodeWithText("Note hinzufügen").performClick()
-        compose.onNodeWithText("Note 4").assertExists()
-        compose.onNodeWithContentDescription("Notenzeile 4 löschen").performClick()
-        compose.onNodeWithText("Note 3").assertExists()
-
-        storage.edit().clear().commit()
-    }
 
     @Test fun theCalculatorShowsOneCategoryAverageForEquivalentNames() {
         compose.setContent { ExamCountdownTheme { GradeCalculatorScreen() } }

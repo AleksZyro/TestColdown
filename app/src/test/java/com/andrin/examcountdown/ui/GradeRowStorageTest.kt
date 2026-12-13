@@ -29,4 +29,23 @@ class GradeRowStorageTest {
         assertFalse(restored.any { it.id == nextId })
         assertEquals(4, nextId)
     }
+
+    @Test
+    fun restoredRowsCanBeAddedAndDeletedWithoutRemovingTheRestoredRow() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val preferences = app.getSharedPreferences("restored-grade-rows", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val firstStorage = GradeRowStorage(preferences)
+        firstStorage.save(listOf(GradeRow(3, "", "1", "Allgemein")))
+
+        val restored = checkNotNull(GradeRowStorage(preferences).load())
+        val newRow = GradeRow(nextGradeRowId(restored), "", "1", "Allgemein")
+        firstStorage.save(restored + newRow)
+        val afterRestart = checkNotNull(GradeRowStorage(preferences).load())
+        firstStorage.save(afterRestart.filterNot { it.id == newRow.id })
+
+        assertEquals(4, newRow.id)
+        assertEquals(listOf(3), GradeRowStorage(preferences).load()?.map { it.id })
+        preferences.edit().clear().commit()
+    }
 }
