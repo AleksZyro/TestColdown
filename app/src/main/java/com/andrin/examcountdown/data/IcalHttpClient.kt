@@ -36,7 +36,10 @@ internal object IcalHttpClient {
         .followRedirects(false)
         .followSslRedirects(false)
         .proxy(Proxy.NO_PROXY)
-        .dns { host -> validateIcalDns(host, Dns.SYSTEM.lookup(host)) }
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                validateIcalDns(hostname, Dns.SYSTEM.lookup(hostname))
+        })
         .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
