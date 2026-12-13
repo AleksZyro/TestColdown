@@ -1,6 +1,7 @@
 package com.andrin.examcountdown.reminder
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -25,7 +26,7 @@ import kotlinx.serialization.json.Json
 
 object ExamReminderScheduler {
     private val scheduleMutex = Mutex()
-
+    private val versionResyncMutex = Mutex()
     suspend fun scheduleExamReminder(
         context: Context,
         exam: Exam,
@@ -158,6 +159,39 @@ object ExamReminderScheduler {
                 throw IOException("Gespeicherter Erinnerungsstand konnte nicht aktualisiert werden.")
             }
         }
+    suspend fun syncFromStoredExamsIfNeeded(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val state = appContext.getSharedPreferences(SCHEDULE_STATE_PREFERENCES, Context.MODE_PRIVATE)
+        return try {
+            syncOnlyIfVersionChanged(
+                currentVersion = BuildConfig.VERSION_CODE,
+                readVersion = { state.getInt(SCHEDULED_VERSION_KEY, -1) },
+                sync = { replanStoredExams(appContext) },
+                persistVersion = { version ->
+                    state.edit().putInt(SCHEDULED_VERSION_KEY, version).commit()
+                }
+            )
+        } catch (exception: Exception) {
+            Log.e(TAG, "Could not complete versioned reminder resync", exception)
+            false
+        }
+    }
+
+    internal suspend fun syncOnlyIfVersionChanged(
+        currentVersion: Int,
+        readVersion: () -> Int,
+        sync: suspend () -> Unit,
+        persistVersion: (Int) -> Boolean
+    ): Boolean = versionResyncMutex.withLock {
+        if (readVersion() == currentVersion) return@withLock false
+        sync()
+        check(persistVersion(currentVersion)) { "Could not persist reminder schedule version" }
+        true
+    }
+
+    private const val TAG = "ExamReminderScheduler"
+    private const val SCHEDULE_STATE_PREFERENCES = "exam_reminder_schedule_state"
+    private const val SCHEDULED_VERSION_KEY = "scheduled_app_version"
 
     fun scheduleSnoozeReminder(
         context: Context,

@@ -20,9 +20,9 @@ class ExamCountdownApp : Application() {
         super.onCreate()
         ExamNotificationManager.ensureChannel(this)
         TimetableSyncNotificationManager.ensureChannel(this)
-        ExamReminderScheduler.reconcileAfterProcessStart(this)
         IcalSyncScheduler.scheduleFromRepository(this)
         appScope.launch {
+            ExamReminderScheduler.syncFromStoredExamsIfNeeded(applicationContext)
             val shouldTriggerImmediateSync = runCatching {
                 val status = ExamRepository(applicationContext).readSyncStatus()
                 val lastSync = status.lastSyncAtMillis ?: return@runCatching true
