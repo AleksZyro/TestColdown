@@ -39,8 +39,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,13 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import java.math.BigDecimal
-
-private data class GradeRow(
-    val id: Int,
-    val grade: String,
-    val weight: String,
-    val category: String
-)
 
 private val GradeRowsSaver = listSaver<SnapshotStateList<GradeRow>, String>(
     save = { rows -> rows.flatMap { listOf(it.id.toString(), it.grade, it.weight, it.category) } },
@@ -86,13 +77,17 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
     }
     var showScaleSettings by rememberSaveable { mutableStateOf(false) }
     var showCategories by rememberSaveable { mutableStateOf(false) }
+    val storage = remember(settings) { GradeRowStorage(settings) }
     val rows = rememberSaveable(saver = GradeRowsSaver) {
-        mutableStateListOf(
+        (storage.load() ?: listOf(
             GradeRow(id = 1, grade = "", weight = "1", category = "Prüfungen"),
             GradeRow(id = 2, grade = "", weight = "1", category = "Tests")
-        )
+        )).toMutableStateList()
     }
-    var nextId by rememberSaveable { mutableIntStateOf(3) }
+    fun updateRow(index: Int, updated: GradeRow) {
+        rows[index] = updated
+        storage.save(rows.toList())
+    }
     var targetAverageText by rememberSaveable(scale) { mutableStateOf(formatScaleGrade(scale.passing)) }
     var nextWeightText by rememberSaveable { mutableStateOf("1") }
     var achievedPointsText by rememberSaveable { mutableStateOf("") }
@@ -212,18 +207,21 @@ fun GradeCalculatorScreen(modifier: Modifier = Modifier) {
                         canDelete = rows.size > 1,
                         showCategoryEditor = showCategories,
                         fieldColors = fieldColors,
-                        onGradeChange = { newGrade -> rows[index] = row.copy(grade = newGrade) },
-                        onWeightChange = { newWeight -> rows[index] = row.copy(weight = newWeight) },
-                        onCategoryChange = { newCategory -> rows[index] = row.copy(category = newCategory) },
-                        onDelete = { rows.removeAll { it.id == row.id } }
+                        onGradeChange = { newGrade -> updateRow(index, row.copy(grade = newGrade)) },
+                        onWeightChange = { newWeight -> updateRow(index, row.copy(weight = newWeight)) },
+                        onCategoryChange = { newCategory -> updateRow(index, row.copy(category = newCategory)) },
+                        onDelete = {
+                            rows.removeAt(index)
+                            storage.save(rows.toList())
+                        }
                     )
                 }
 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilledTonalButton(
                         onClick = {
-                            rows.add(GradeRow(id = nextId, grade = "", weight = "1", category = "Allgemein"))
-                            nextId += 1
+                            rows.add(GradeRow(id = nextGradeRowId(rows), grade = "", weight = "1", category = "Allgemein"))
+                            storage.save(rows.toList())
                         },
                         modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
