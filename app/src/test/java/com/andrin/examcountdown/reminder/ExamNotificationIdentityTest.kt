@@ -101,6 +101,26 @@ class ExamNotificationIdentityTest {
         assertEquals(setOf("Test"), titles())
     }
 
+    @Test
+    fun privateReminderHasNoExamDetailsOrSnoozeActions() {
+        val result = ExamReminderWorker.showImmediateNotification(
+            context = app,
+            examId = first,
+            title = "Vertrauliche Prüfung",
+            location = "Geheimer Raum",
+            startsAtMillis = System.currentTimeMillis() + 90L * 60L * 1000L,
+            reminderLabel = "Privater Hinweis",
+            hideDetails = true
+        )
+        val notification = manager.activeNotifications.single().notification
+
+        assertEquals(ReminderPostResult.Submitted, result)
+        assertEquals("Prüfungserinnerung", notification.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Öffne die App für Details.", notification.extras.getString(Notification.EXTRA_TEXT))
+        assertFalse(notification.extras.containsKey(Notification.EXTRA_BIG_TEXT))
+        assertEquals(0, notification.actions?.size ?: 0)
+    }
+
     private fun show(id: String, title: String): ReminderPostResult =
         ExamReminderWorker.showImmediateNotification(
             context = app,

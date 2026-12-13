@@ -77,14 +77,17 @@ class ExamReminderWorker(
                 Result.retry()
             }
         }
-        showImmediateNotification(
-            context = applicationContext,
-            examId = exam.id,
-            title = exam.title,
-            location = exam.location,
-            startsAtMillis = exam.startsAtEpochMillis,
-            reminderLabel = reminderLabel
-        )
+        ExamNotificationManager.withAppLockPrivacy(applicationContext) { hideDetails ->
+            showImmediateNotification(
+                context = applicationContext,
+                examId = exam.id,
+                title = exam.title,
+                location = exam.location,
+                startsAtMillis = exam.startsAtEpochMillis,
+                reminderLabel = reminderLabel,
+                hideDetails = hideDetails
+            )
+        }
         return Result.success()
     }
 
@@ -101,7 +104,8 @@ class ExamReminderWorker(
             location: String?,
             startsAtMillis: Long,
             reminderLabel: String?,
-            allowSnooze: Boolean = true
+            allowSnooze: Boolean = true,
+            hideDetails: Boolean = false
         ): ReminderPostResult {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val permissionGranted = ContextCompat.checkSelfPermission(
@@ -152,13 +156,20 @@ class ExamReminderWorker(
 
             val notification = NotificationCompat.Builder(context, ExamNotificationManager.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_exam)
-                .setContentTitle(title)
-                .setContentText(compactLine)
-                .setSubText(statusText ?: "Prüfungs-Erinnerung")
-                .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+                .setContentTitle(if (hideDetails) "Prüfungserinnerung" else title)
+                .setContentText(if (hideDetails) "Öffne die App für Details." else compactLine)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(openAppPendingIntent)
+
+            if (hideDetails) {
+                notification.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                ExamNotificationManager.postReminder(context, examId, notification.build())
+                return ReminderPostResult.Submitted
+            }
+
+            notification.setSubText(statusText ?: "Prüfungs-Erinnerung")
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
 
             if (allowSnooze && remainingMillis > 10L * 60L * 1000L) {
                 notification.addAction(

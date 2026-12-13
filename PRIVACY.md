@@ -30,7 +30,7 @@ Wähle einen Kalenderanbieter, dem du vertraust. Dessen Serverstandort, Aufbewah
 
 Internet wird für Kalenderabrufe verwendet. Die Benachrichtigungsberechtigung wird für Erinnerungen angefragt, wenn du sie aktivieren möchtest. Dateien wählst du beim Import und Export über den Android-Dateidialog; die App fordert keinen allgemeinen Zugriff auf deine Fotos oder Dateien an. Sie fordert weder Standort- noch Kontakte-Zugriff und liest nicht den Android-Systemkalender aus.
 
-Titel und Zeiten können in Benachrichtigungen und Widgets auf dem Startbildschirm sichtbar sein, auch wenn der App-Schutz aktiv ist. Du kannst die Sichtbarkeit von Benachrichtigungen in Android einstellen. Pro Widget verbirgt „Persönliche Details verbergen“ Titel und Räume; Terminart, Datum, Uhrzeit und Countdown bleiben sichtbar. Für vollständige Privatheit entferne das Widget. Der optionale Screenshot-Schutz betrifft die App-Fenster, nicht den Launcher oder exportierte Dateien.
+Bei aktivem App-Schutz zeigen Prüfungserinnerungen und Stundenplanmeldungen einen allgemeinen Hinweis. Die Widgets zeigen in dieser Einstellung keine Kalendereinträge. Bei ausgeschaltetem App-Schutz kannst du die Sichtbarkeit von Benachrichtigungen in Android einstellen. Pro Widget verbirgt «Persönliche Details verbergen» Titel und Räume. Terminart, Datum, Uhrzeit und Countdown bleiben bei dieser Widget-Einstellung sichtbar. Der optionale Screenshot-Schutz gilt für die App-Fenster.
 
 ## Export, Teilen und Sicherungen
 

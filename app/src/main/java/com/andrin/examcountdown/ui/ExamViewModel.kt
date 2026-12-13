@@ -32,6 +32,7 @@ import com.andrin.examcountdown.ui.tabs.state.TimetableTabUiState
 import com.andrin.examcountdown.worker.IcalSyncScheduler
 import com.andrin.examcountdown.worker.ExamReminderWorker
 import com.andrin.examcountdown.worker.ReminderPostResult
+import com.andrin.examcountdown.reminder.ExamNotificationManager
 import com.andrin.examcountdown.widget.WidgetUpdater
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -671,6 +672,8 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 repository.enableAppLockWithPin(pin, biometricEnabled = biometricEnabled)
+                ExamNotificationManager.clearCalendarNotifications(getApplication())
+                WidgetUpdater.updateAll(getApplication())
             }.onSuccess {
                 onDone(true, "App-Schutz aktiviert.")
             }.onFailure { throwable ->
@@ -688,6 +691,7 @@ class ExamViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             repository.disableAppLock()
+            WidgetUpdater.updateAll(getApplication())
             onDone(true, "App-Schutz deaktiviert.")
         }
     }
