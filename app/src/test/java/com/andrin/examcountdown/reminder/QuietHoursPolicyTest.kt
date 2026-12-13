@@ -1,5 +1,7 @@
 package com.andrin.examcountdown.reminder
 
+import com.andrin.examcountdown.data.QuietHoursConfig
+import com.andrin.examcountdown.model.Exam
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -12,6 +14,26 @@ class QuietHoursPolicyTest {
 
     private fun adjust(trigger: String, examStart: String): Long? =
         adjustTriggerForQuietHours(at(trigger), at(examStart), true, 22 * 60, 2 * 60 + 30, zurich)
+
+    @Test fun storedExamIsReplannedInTheCurrentZone() {
+        val now = at("2026-01-10T04:00:00Z")
+        val exam = Exam(
+            title = "Prüfung",
+            startsAtEpochMillis = at("2026-01-10T11:30:00Z"),
+            reminderAtEpochMillis = at("2026-01-10T05:30:00Z")
+        )
+        val quietHours = QuietHoursConfig(
+            enabled = true,
+            startMinutesOfDay = 22 * 60,
+            endMinutesOfDay = 7 * 60
+        )
+
+        val utc = ExamReminderScheduler.resolveTriggerTimes(exam, quietHours, now, ZoneId.of("UTC"))
+        val local = ExamReminderScheduler.resolveTriggerTimes(exam, quietHours, now, zurich)
+
+        assertEquals(at("2026-01-10T07:00:00Z"), utc.single().triggerAtMillis)
+        assertEquals(at("2026-01-10T06:00:00Z"), local.single().triggerAtMillis)
+    }
 
     @Test fun clocksBackUsesTheQuietEndInTheSameOccurrenceOfTheRepeatedHour() {
         assertEquals(at("2026-10-25T00:30:00Z"),
