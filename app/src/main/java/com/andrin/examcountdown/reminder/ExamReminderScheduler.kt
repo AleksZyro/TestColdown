@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.await
+import com.andrin.examcountdown.R
 import com.andrin.examcountdown.data.ExamRepository
 import com.andrin.examcountdown.data.QuietHoursConfig
 import com.andrin.examcountdown.model.Exam
@@ -41,7 +42,11 @@ object ExamReminderScheduler {
             val inputData = Data.Builder()
                 .putString(ExamReminderWorker.KEY_EXAM_ID, exam.id)
                 .putLong(ExamReminderWorker.KEY_STARTS_AT, exam.startsAtEpochMillis)
-                .putString(ExamReminderWorker.KEY_REMINDER_LABEL, trigger.label)
+                .putString(
+                    ExamReminderWorker.KEY_REMINDER_LABEL,
+                    trigger.leadMinutes?.let { formatLeadTimeLabel(appContext, it) }
+                        ?: appContext.getString(R.string.reminder_scheduled)
+                )
                 .build()
 
             val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
@@ -82,7 +87,10 @@ object ExamReminderScheduler {
         val data = Data.Builder()
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
-            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Nach stiller Zeit")
+            .putString(
+                ExamReminderWorker.KEY_REMINDER_LABEL,
+                context.getString(R.string.reminder_after_quiet_hours)
+            )
             .putBoolean(ExamReminderWorker.KEY_SNOOZE, snooze)
             .build()
         val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
@@ -129,7 +137,10 @@ object ExamReminderScheduler {
             .putString(ExamReminderWorker.KEY_EXAM_ID, examId)
             .putLong(ExamReminderWorker.KEY_STARTS_AT, startsAtMillis)
             .putBoolean(ExamReminderWorker.KEY_SNOOZE, true)
-            .putString(ExamReminderWorker.KEY_REMINDER_LABEL, "Erneut in ${delay} Min")
+            .putString(
+                ExamReminderWorker.KEY_REMINDER_LABEL,
+                context.resources.getQuantityString(R.plurals.reminder_snooze_minutes, delay.toInt(), delay)
+            )
             .build()
 
         val request = OneTimeWorkRequestBuilder<ExamReminderWorker>()
@@ -152,7 +163,7 @@ object ExamReminderScheduler {
 
     internal data class ReminderTrigger(
         val triggerAtMillis: Long,
-        val label: String
+        val leadMinutes: Long? = null
     )
 
     private fun deliverySlotName(
@@ -178,8 +189,7 @@ object ExamReminderScheduler {
 
         exam.reminderAtEpochMillis?.let { exactAt ->
             raw += ReminderTrigger(
-                triggerAtMillis = exactAt,
-                label = "Geplante Erinnerung"
+                triggerAtMillis = exactAt
             )
         }
 
@@ -189,7 +199,7 @@ object ExamReminderScheduler {
             val triggerAt = exam.startsAtEpochMillis - minutes * 60_000L
             raw += ReminderTrigger(
                 triggerAtMillis = triggerAt,
-                label = formatLeadTimeLabel(minutes)
+                leadMinutes = minutes
             )
         }
 
@@ -210,16 +220,19 @@ object ExamReminderScheduler {
             .sortedBy { it.triggerAtMillis }
     }
 
-    private fun formatLeadTimeLabel(minutes: Long): String {
+    private fun formatLeadTimeLabel(context: Context, minutes: Long): String {
         val safe = minutes.coerceAtLeast(1L)
         val days = safe / (24L * 60L)
         val hours = (safe % (24L * 60L)) / 60L
         val mins = safe % 60L
         val parts = buildList {
-            if (days > 0L) add("$days Tag${if (days > 1L) "e" else ""}")
-            if (hours > 0L) add("$hours Std")
-            if (mins > 0L) add("$mins Min")
+            if (days > 0L) {
+                val quantity = days.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                add(context.resources.getQuantityString(R.plurals.reminder_lead_days, quantity, days))
+            }
+            if (hours > 0L) add(context.getString(R.string.reminder_lead_hours, hours))
+            if (mins > 0L) add(context.getString(R.string.reminder_lead_minutes, mins))
         }
-        return "${parts.joinToString(" ")} vorher".trim()
+        return context.getString(R.string.reminder_lead_time, parts.joinToString(" "))
     }
 }
